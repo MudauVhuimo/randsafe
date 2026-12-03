@@ -17,10 +17,9 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
   flyway:
-    # Enabled in Milestone 1 once V1__init_schema.sql is added
-    enabled: false
+    enabled: true
   servlet:
     multipart:
       max-file-size: 10MB
