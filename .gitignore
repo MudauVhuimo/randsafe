@@ -1,0 +1,47 @@
+# Privacy: Never commit real bank statements
+*.csv
+!backend/src/test/resources/fixtures/*.csv
+
+# Local database files
+backend/data/
+*.mv.db
+*.trace.db
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+backend/target/
+backend/.mvn/timing.properties
+*.class
+*.jar
+*.war
+*.log
+
+# Node / Expo / React Native
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/ios/
+mobile/android/
+mobile/*.jks
+mobile/*.p8
+mobile/*.p12
+mobile/*.key
+mobile/*.mobileprovision
+mobile/*.orig.*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
