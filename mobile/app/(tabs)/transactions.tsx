@@ -27,19 +27,21 @@ import type {
   TransactionSort,
 } from '@/src/api/types';
 import {
+  GlassActionPill,
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
+  MonthCycleSwitcher,
+  SectionHeader,
+  SegmentedControl,
   SheetHeader,
 } from '@/src/components/AppleUI';
 import {
   CheckIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   CloseCircleIcon,
   FilterIcon,
   SearchIcon,
-  SortIcon,
 } from '@/src/components/RandsafeIcons';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
@@ -52,14 +54,20 @@ import {
   shiftCycleKey,
 } from '@/src/utils/format';
 
-type QuickFilter = 'ALL' | 'EXPENSE' | 'INCOME' | 'PENDING' | 'RECURRING';
+type TypeFilter = 'ALL' | 'EXPENSE' | 'INCOME' | 'PENDING' | 'RECURRING';
+type RangeMode = 'CYCLE' | 'ALL_TIME';
 
-const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
-  { key: 'ALL', label: 'All' },
-  { key: 'EXPENSE', label: 'Expenses' },
-  { key: 'INCOME', label: 'Income' },
-  { key: 'PENDING', label: 'Pending' },
-  { key: 'RECURRING', label: 'Subscriptions' },
+const TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
+  { value: 'ALL', label: 'All types' },
+  { value: 'EXPENSE', label: 'Expenses' },
+  { value: 'INCOME', label: 'Income' },
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'RECURRING', label: 'Subscriptions' },
+];
+
+const RANGE_OPTIONS: { value: RangeMode; label: string }[] = [
+  { value: 'CYCLE', label: 'Selected month' },
+  { value: 'ALL_TIME', label: 'All time' },
 ];
 
 const SORT_OPTIONS: { value: TransactionSort; label: string }[] = [
@@ -75,6 +83,12 @@ interface DaySection {
   data: TransactionDto[];
 }
 
+interface ActiveChip {
+  key: string;
+  label: string;
+  onRemove: () => void;
+}
+
 export default function ActivityScreen() {
   const router = useRouter();
   const theme = useTheme();
@@ -85,19 +99,29 @@ export default function ActivityScreen() {
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
+  const [totalAmountCents, setTotalAmountCents] = useState<number | null>(null);
 
+  // Month & Cycle State (defaults to current payday cycle once hydrated)
+  const [defaultCycleKey, setDefaultCycleKey] = useState<string | null>(null);
   const [activeCycleKey, setActiveCycleKey] = useState<string | null>(null);
-  const [defaultCycleKey, setDefaultCycleKey] = useState<string>('');
-  const [sortBy, setSortBy] = useState<TransactionSort>('date_desc');
+  const [rangeMode, setRangeMode] = useState<RangeMode>('CYCLE');
+  const [cycleReady, setCycleReady] = useState(false);
+
+  // Active Filter & Sort State
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
+  const [sortBy, setSortBy] = useState<TransactionSort>('date_desc');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     null
   );
 
-  const [catPickerOpen, setCatPickerOpen] = useState(false);
-  const [sortPickerOpen, setSortPickerOpen] = useState(false);
+  // Structured Filters & Sort Sheet Draft State
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [draftRange, setDraftRange] = useState<RangeMode>('CYCLE');
+  const [draftSort, setDraftSort] = useState<TransactionSort>('date_desc');
+  const [draftType, setDraftType] = useState<TypeFilter>('ALL');
+  const [draftCategoryId, setDraftCategoryId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -105,25 +129,41 @@ export default function ActivityScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchInput), 280);
+    const t = setTimeout(() => setDebouncedSearch(searchInput), 260);
     return () => clearTimeout(t);
   }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
+    let mounted = true;
     void listCategories(apiConfig)
-      .then(setCategories)
-      .catch(() => {});
-    void getSafeToSpend(apiConfig)
-      .then((d) => {
-        setDefaultCycleKey(d.cycleKey);
+      .then((cats) => {
+        if (mounted) setCategories(cats);
       })
       .catch(() => {});
+
+    void getSafeToSpend(apiConfig)
+      .then((d) => {
+        if (!mounted) return;
+        setDefaultCycleKey(d.cycleKey);
+        setActiveCycleKey((prev) => prev ?? d.cycleKey);
+        setCycleReady(true);
+      })
+      .catch(() => {
+        if (mounted) setCycleReady(true);
+      });
+
+    return () => {
+      mounted = false;
+    };
   }, [apiConfig, isHydrated, dataVersion]);
+
+  const effectiveCycleKey =
+    rangeMode === 'CYCLE' ? activeCycleKey ?? defaultCycleKey : null;
 
   const fetchPage = useCallback(
     async (targetPage: number, mode: 'replace' | 'append' | 'refresh') => {
-      if (!isHydrated) return;
+      if (!isHydrated || !cycleReady) return;
       if (mode === 'replace') setLoading(true);
       if (mode === 'append') setLoadingMore(true);
       if (mode === 'refresh') setRefreshing(true);
@@ -131,13 +171,15 @@ export default function ActivityScreen() {
 
       try {
         const entryType: EntryType | null =
-          quickFilter === 'EXPENSE'
+          typeFilter === 'EXPENSE'
             ? 'EXPENSE'
-            : quickFilter === 'INCOME'
+            : typeFilter === 'INCOME'
               ? 'INCOME'
               : null;
 
-        const bounds = activeCycleKey ? cycleDateBounds(activeCycleKey) : null;
+        const bounds = effectiveCycleKey
+          ? cycleDateBounds(effectiveCycleKey)
+          : null;
 
         const res = await listTransactions(apiConfig, {
           from: bounds?.from,
@@ -145,8 +187,8 @@ export default function ActivityScreen() {
           search: debouncedSearch,
           categoryId: selectedCategoryId,
           entryType,
-          pendingOnly: quickFilter === 'PENDING',
-          recurringOnly: quickFilter === 'RECURRING',
+          pendingOnly: typeFilter === 'PENDING',
+          recurringOnly: typeFilter === 'RECURRING',
           sort: sortBy,
           page: targetPage,
           size: 40,
@@ -155,6 +197,7 @@ export default function ActivityScreen() {
         setPage(res.page);
         setTotalPages(res.totalPages);
         setTotalElements(res.totalElements);
+        setTotalAmountCents(res.totalAmountCents ?? null);
         setItems((prev) =>
           mode === 'append' ? [...prev, ...res.items] : res.items
         );
@@ -170,12 +213,13 @@ export default function ActivityScreen() {
     },
     [
       apiConfig,
-      isHydrated,
-      activeCycleKey,
-      quickFilter,
-      selectedCategoryId,
+      cycleReady,
       debouncedSearch,
+      effectiveCycleKey,
+      isHydrated,
+      selectedCategoryId,
       sortBy,
+      typeFilter,
     ]
   );
 
@@ -211,9 +255,102 @@ export default function ActivityScreen() {
     }));
   }, [items, sortBy]);
 
-  const activeCategory = categories.find((c) => c.id === selectedCategoryId);
-  const activeSortLabel =
-    SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort';
+  const activeCategory = useMemo(
+    () => categories.find((c) => c.id === selectedCategoryId) ?? null,
+    [categories, selectedCategoryId]
+  );
+
+  const activeChips = useMemo<ActiveChip[]>(() => {
+    const chips: ActiveChip[] = [];
+    if (rangeMode === 'ALL_TIME') {
+      chips.push({
+        key: 'range',
+        label: 'All time',
+        onRemove: () => {
+          hapticSelection();
+          setRangeMode('CYCLE');
+        },
+      });
+    }
+    if (typeFilter !== 'ALL') {
+      const label =
+        TYPE_OPTIONS.find((t) => t.value === typeFilter)?.label ?? typeFilter;
+      chips.push({
+        key: 'type',
+        label,
+        onRemove: () => {
+          hapticSelection();
+          setTypeFilter('ALL');
+        },
+      });
+    }
+    if (activeCategory) {
+      chips.push({
+        key: 'category',
+        label: activeCategory.name,
+        onRemove: () => {
+          hapticSelection();
+          setSelectedCategoryId(null);
+        },
+      });
+    }
+    if (sortBy !== 'date_desc') {
+      const label =
+        SORT_OPTIONS.find((s) => s.value === sortBy)?.label ?? sortBy;
+      chips.push({
+        key: 'sort',
+        label,
+        onRemove: () => {
+          hapticSelection();
+          setSortBy('date_desc');
+        },
+      });
+    }
+    return chips;
+  }, [activeCategory, rangeMode, sortBy, typeFilter]);
+
+  function openFiltersSheet() {
+    setDraftRange(rangeMode);
+    setDraftSort(sortBy);
+    setDraftType(typeFilter);
+    setDraftCategoryId(selectedCategoryId);
+    setFilterSheetOpen(true);
+  }
+
+  function applyFiltersSheet() {
+    hapticSelection();
+    setRangeMode(draftRange);
+    setSortBy(draftSort);
+    setTypeFilter(draftType);
+    setSelectedCategoryId(draftCategoryId);
+    setFilterSheetOpen(false);
+  }
+
+  function clearAllFilters() {
+    hapticSelection();
+    setRangeMode('CYCLE');
+    setSortBy('date_desc');
+    setTypeFilter('ALL');
+    setSelectedCategoryId(null);
+    setSearchInput('');
+    setDebouncedSearch('');
+  }
+
+  const draftHasFilters =
+    draftRange !== 'CYCLE' ||
+    draftSort !== 'date_desc' ||
+    draftType !== 'ALL' ||
+    draftCategoryId !== null;
+
+  function handleStepMonth(delta: number) {
+    const base = activeCycleKey ?? defaultCycleKey ?? '2026-11';
+    if (rangeMode === 'ALL_TIME') {
+      setRangeMode('CYCLE');
+      setActiveCycleKey(base);
+    } else {
+      setActiveCycleKey(shiftCycleKey(base, delta));
+    }
+  }
 
   function openTransactionDetail(tx: TransactionDto) {
     hapticSelection();
@@ -223,228 +360,141 @@ export default function ActivityScreen() {
     });
   }
 
+  const monthLabel =
+    rangeMode === 'ALL_TIME'
+      ? 'All time'
+      : effectiveCycleKey
+        ? formatCycleLabel(effectiveCycleKey)
+        : 'Current';
+
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
       edges={['top']}>
       <View style={styles.topSection}>
-        <View style={styles.titleRow}>
+        {/* Consistent Header Row: Bold Title + White-on-Liquid-Glass Month Switcher */}
+        <View style={styles.headerRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Activity
           </Text>
+          <MonthCycleSwitcher
+            label={monthLabel}
+            onPrev={() => handleStepMonth(-1)}
+            onNext={() => handleStepMonth(1)}
+            onLabelPress={() => {
+              if (rangeMode === 'ALL_TIME') {
+                setRangeMode('CYCLE');
+                if (defaultCycleKey) setActiveCycleKey(defaultCycleKey);
+              } else if (
+                defaultCycleKey &&
+                activeCycleKey &&
+                activeCycleKey !== defaultCycleKey
+              ) {
+                setActiveCycleKey(defaultCycleKey);
+              } else {
+                setRangeMode('ALL_TIME');
+              }
+            }}
+          />
+        </View>
+
+        {/* Clean Single Row: iOS Search Field + White-on-Liquid-Glass Filter Pill */}
+        <View style={styles.searchToolbar}>
+          <View
+            style={[
+              styles.searchField,
+              { backgroundColor: theme.surfaceSecondary },
+            ]}>
+            <SearchIcon size={15} color={theme.tertiaryLabel} />
+            <TextInput
+              value={searchInput}
+              onChangeText={setSearchInput}
+              returnKeyType="search"
+              placeholder="Search merchants"
+              placeholderTextColor={theme.tertiaryLabel}
+              style={[styles.searchInput, { color: theme.label }]}
+            />
+            {searchInput.length > 0 && (
+              <Pressable
+                onPress={() => {
+                  setSearchInput('');
+                  setDebouncedSearch('');
+                }}
+                hitSlop={10}>
+                <CloseCircleIcon size={16} color={theme.tertiaryLabel} />
+              </Pressable>
+            )}
+          </View>
+
+          <GlassActionPill
+            icon={<FilterIcon size={14} color={theme.glassContent} />}
+            label="Filter"
+            badgeCount={activeChips.length}
+            onPress={openFiltersSheet}
+          />
+        </View>
+
+        {/* Conditional Removable Active-Filter Chips (only rendered when filters are active) */}
+        {activeChips.length > 0 && (
+          <View style={styles.activeChipsBar}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.activeChipsScroll}>
+              {activeChips.map((chip) => (
+                <Pressable
+                  key={chip.key}
+                  onPress={chip.onRemove}
+                  style={({ pressed }) => [
+                    styles.activeChip,
+                    {
+                      backgroundColor: theme.tintSoft,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}>
+                  <Text style={[styles.activeChipText, { color: theme.tint }]}>
+                    {chip.label}
+                  </Text>
+                  <Text style={[styles.activeChipX, { color: theme.tint }]}>
+                    ×
+                  </Text>
+                </Pressable>
+              ))}
+              <Pressable
+                onPress={clearAllFilters}
+                hitSlop={8}
+                style={styles.clearBtn}>
+                <Text
+                  style={[styles.clearText, { color: theme.secondaryLabel }]}>
+                  Clear
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Quiet Meta Strip: Exact Item Count & Filtered Net Total */}
+        <View style={styles.metaStrip}>
           <Text
             style={[
-              styles.countText,
+              styles.metaText,
               styles.tabular,
               { color: theme.secondaryLabel },
             ]}>
-            {totalElements.toLocaleString('en-US').replace(/,/g, ' ')} items
+            {totalElements.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
+            {totalElements === 1 ? 'transaction' : 'transactions'}
           </Text>
-        </View>
-
-        {/* Month-by-Month Cycle Switcher */}
-        <View style={styles.monthBar}>
-          <View style={styles.monthControls}>
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setActiveCycleKey(
-                  activeCycleKey ? null : defaultCycleKey || '2026-11'
-                );
-              }}
-              style={[
-                styles.monthTogglePill,
-                {
-                  backgroundColor:
-                    activeCycleKey === null ? theme.label : theme.surface,
-                },
-              ]}>
-              <Text
-                style={[
-                  styles.monthToggleText,
-                  {
-                    color:
-                      activeCycleKey === null
-                        ? theme.isDark
-                          ? '#000'
-                          : '#FFF'
-                        : theme.secondaryLabel,
-                  },
-                ]}>
-                All months
-              </Text>
-            </Pressable>
-
-            <View
-              style={[
-                styles.cycleStepper,
-                {
-                  backgroundColor:
-                    activeCycleKey !== null
-                      ? theme.surface
-                      : theme.surfaceSecondary,
-                },
-              ]}>
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  const base = activeCycleKey || defaultCycleKey || '2026-11';
-                  setActiveCycleKey(
-                    activeCycleKey ? shiftCycleKey(base, -1) : base
-                  );
-                }}
-                hitSlop={8}
-                style={styles.cycleStepBtn}>
-                <ChevronLeftIcon size={12} color={theme.tint} />
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  if (!activeCycleKey) {
-                    setActiveCycleKey(defaultCycleKey || '2026-11');
-                  }
-                }}>
-                <Text
-                  style={[
-                    styles.cycleStepLabel,
-                    {
-                      color:
-                        activeCycleKey !== null
-                          ? theme.label
-                          : theme.secondaryLabel,
-                    },
-                  ]}>
-                  {activeCycleKey
-                    ? formatCycleLabel(activeCycleKey)
-                    : 'By month'}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  const base = activeCycleKey || defaultCycleKey || '2026-11';
-                  setActiveCycleKey(
-                    activeCycleKey ? shiftCycleKey(base, 1) : base
-                  );
-                }}
-                hitSlop={8}
-                style={styles.cycleStepBtn}>
-                <ChevronRightIcon size={12} color={theme.tint} />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-
-        {/* Search Field */}
-        <View
-          style={[
-            styles.searchField,
-            { backgroundColor: theme.surfaceSecondary },
-          ]}>
-          <SearchIcon size={15} color={theme.tertiaryLabel} />
-          <TextInput
-            value={searchInput}
-            onChangeText={setSearchInput}
-            returnKeyType="search"
-            placeholder="Search merchants"
-            placeholderTextColor={theme.tertiaryLabel}
-            style={[styles.searchInput, { color: theme.label }]}
-          />
-          {searchInput.length > 0 && (
-            <Pressable
-              onPress={() => {
-                setSearchInput('');
-                setDebouncedSearch('');
-              }}
-              hitSlop={10}>
-              <CloseCircleIcon size={16} color={theme.tertiaryLabel} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Filter & Sort Strip */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}>
-          <Pressable
-            onPress={() => {
-              hapticSelection();
-              setSortPickerOpen(true);
-            }}
-            style={[styles.actionPill, { backgroundColor: theme.surface }]}>
-            <SortIcon size={13} color={theme.tint} />
-            <Text style={[styles.filterPillText, { color: theme.label }]}>
-              {activeSortLabel}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              hapticSelection();
-              setCatPickerOpen(true);
-            }}
-            style={[
-              styles.actionPill,
-              {
-                backgroundColor: activeCategory
-                  ? theme.tintSoft
-                  : theme.surface,
-              },
-            ]}>
-            {activeCategory ? (
-              <View
-                style={[
-                  styles.dot,
-                  { backgroundColor: activeCategory.colorHex },
-                ]}
-              />
-            ) : (
-              <FilterIcon size={13} color={theme.secondaryLabel} />
-            )}
+          {totalAmountCents != null && totalElements > 0 && (
             <Text
               style={[
-                styles.filterPillText,
-                {
-                  color: activeCategory ? theme.tint : theme.secondaryLabel,
-                },
+                styles.metaText,
+                styles.tabular,
+                { color: theme.secondaryLabel },
               ]}>
-              {activeCategory ? activeCategory.name : 'Category'}
+              Net {formatZar(totalAmountCents, { showPlus: true, wholeRands: true })}
             </Text>
-          </Pressable>
-
-          {QUICK_FILTERS.map((f) => {
-            const active = quickFilter === f.key;
-            return (
-              <Pressable
-                key={f.key}
-                onPress={() => {
-                  hapticSelection();
-                  setQuickFilter(f.key);
-                }}
-                style={[
-                  styles.filterPill,
-                  {
-                    backgroundColor: active ? theme.label : theme.surface,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    {
-                      color: active
-                        ? theme.isDark
-                          ? '#000'
-                          : '#FFF'
-                        : theme.secondaryLabel,
-                    },
-                  ]}>
-                  {f.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+          )}
+        </View>
       </View>
 
       {error && (
@@ -480,8 +530,20 @@ export default function ActivityScreen() {
               </Text>
               <Text
                 style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
-                Switch months or clear your search filters.
+                Try switching months or clearing your active filters.
               </Text>
+              {(activeChips.length > 0 || searchInput.length > 0) && (
+                <Pressable
+                  onPress={clearAllFilters}
+                  style={[
+                    styles.resetEmptyBtn,
+                    { backgroundColor: theme.tintSoft },
+                  ]}>
+                  <Text style={[styles.resetEmptyText, { color: theme.tint }]}>
+                    Reset filters
+                  </Text>
+                </Pressable>
+              )}
             </View>
           }
           renderSectionHeader={({ section }) => (
@@ -547,17 +609,20 @@ export default function ActivityScreen() {
                     </Text>
                   </View>
 
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      styles.tabular,
-                      {
-                        color:
-                          item.amountCents > 0 ? theme.positive : theme.label,
-                      },
-                    ]}>
-                    {formatZar(item.amountCents, { showPlus: true })}
-                  </Text>
+                  <View style={styles.amountTrailing}>
+                    <Text
+                      style={[
+                        styles.txAmount,
+                        styles.tabular,
+                        {
+                          color:
+                            item.amountCents > 0 ? theme.positive : theme.label,
+                        },
+                      ]}>
+                      {formatZar(item.amountCents, { showPlus: true })}
+                    </Text>
+                    <ChevronRightIcon size={11} color={theme.tertiaryLabel} />
+                  </View>
                 </Pressable>
               </View>
             );
@@ -584,20 +649,46 @@ export default function ActivityScreen() {
         />
       )}
 
-      {/* Sort Picker Sheet */}
+      {/* Structured Filters & Sort Sheet */}
       <Modal
-        visible={sortPickerOpen}
+        visible={filterSheetOpen}
         animationType="slide"
         presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        onRequestClose={() => setSortPickerOpen(false)}>
+        onRequestClose={() => setFilterSheetOpen(false)}>
         <SafeAreaView
           style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
           edges={['top', 'bottom']}>
           <SheetHeader
-            title="Sort by"
-            onCancel={() => setSortPickerOpen(false)}
+            title="Filters & Sort"
+            onCancel={
+              draftHasFilters
+                ? () => {
+                    hapticSelection();
+                    setDraftRange('CYCLE');
+                    setDraftSort('date_desc');
+                    setDraftType('ALL');
+                    setDraftCategoryId(null);
+                  }
+                : () => setFilterSheetOpen(false)
+            }
+            cancelLabel={draftHasFilters ? 'Reset' : 'Close'}
+            onDone={applyFiltersSheet}
+            doneLabel="Apply"
           />
-          <View style={styles.sheetScroll}>
+
+          <ScrollView
+            contentContainerStyle={styles.sheetScroll}
+            showsVerticalScrollIndicator={false}>
+            <SectionHeader title="Time range" compact />
+            <GroupedCard style={styles.segmentCard}>
+              <SegmentedControl
+                options={RANGE_OPTIONS}
+                value={draftRange}
+                onChange={setDraftRange}
+              />
+            </GroupedCard>
+
+            <SectionHeader title="Sort by" compact />
             <GroupedCard>
               {SORT_OPTIONS.map((opt, idx) => (
                 <React.Fragment key={opt.value}>
@@ -605,10 +696,9 @@ export default function ActivityScreen() {
                   <Pressable
                     onPress={() => {
                       hapticSelection();
-                      setSortBy(opt.value);
-                      setSortPickerOpen(false);
+                      setDraftSort(opt.value);
                     }}
-                    style={styles.catChoiceRow}>
+                    style={styles.choiceRow}>
                     <Text
                       style={[
                         styles.rowTitle,
@@ -617,39 +707,49 @@ export default function ActivityScreen() {
                       ]}>
                       {opt.label}
                     </Text>
-                    {sortBy === opt.value && (
+                    {draftSort === opt.value && (
                       <CheckIcon size={16} color={theme.tint} />
                     )}
                   </Pressable>
                 </React.Fragment>
               ))}
             </GroupedCard>
-          </View>
-        </SafeAreaView>
-      </Modal>
 
-      {/* Category Filter Sheet */}
-      <Modal
-        visible={catPickerOpen}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        onRequestClose={() => setCatPickerOpen(false)}>
-        <SafeAreaView
-          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
-          edges={['top', 'bottom']}>
-          <SheetHeader
-            title="Filter category"
-            onCancel={() => setCatPickerOpen(false)}
-          />
-          <ScrollView contentContainerStyle={styles.sheetScroll}>
+            <SectionHeader title="Type" compact />
+            <GroupedCard>
+              {TYPE_OPTIONS.map((opt, idx) => (
+                <React.Fragment key={opt.value}>
+                  {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setDraftType(opt.value);
+                    }}
+                    style={styles.choiceRow}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        styles.flexOne,
+                        { color: theme.label },
+                      ]}>
+                      {opt.label}
+                    </Text>
+                    {draftType === opt.value && (
+                      <CheckIcon size={16} color={theme.tint} />
+                    )}
+                  </Pressable>
+                </React.Fragment>
+              ))}
+            </GroupedCard>
+
+            <SectionHeader title="Category" compact />
             <GroupedCard>
               <Pressable
                 onPress={() => {
                   hapticSelection();
-                  setSelectedCategoryId(null);
-                  setCatPickerOpen(false);
+                  setDraftCategoryId(null);
                 }}
-                style={styles.catChoiceRow}>
+                style={styles.choiceRow}>
                 <Text
                   style={[
                     styles.rowTitle,
@@ -658,7 +758,7 @@ export default function ActivityScreen() {
                   ]}>
                   All categories
                 </Text>
-                {selectedCategoryId === null && (
+                {draftCategoryId === null && (
                   <CheckIcon size={16} color={theme.tint} />
                 )}
               </Pressable>
@@ -668,10 +768,9 @@ export default function ActivityScreen() {
                   <Pressable
                     onPress={() => {
                       hapticSelection();
-                      setSelectedCategoryId(cat.id);
-                      setCatPickerOpen(false);
+                      setDraftCategoryId(cat.id);
                     }}
-                    style={styles.catChoiceRow}>
+                    style={styles.choiceRow}>
                     <View
                       style={[
                         styles.categoryDot,
@@ -686,7 +785,7 @@ export default function ActivityScreen() {
                       ]}>
                       {cat.name}
                     </Text>
-                    {selectedCategoryId === cat.id && (
+                    {draftCategoryId === cat.id && (
                       <CheckIcon size={16} color={theme.tint} />
                     )}
                   </Pressable>
@@ -707,65 +806,27 @@ const styles = StyleSheet.create({
   topSection: {
     paddingHorizontal: 16,
     paddingTop: 10,
-    paddingBottom: 10,
+    paddingBottom: 6,
     gap: 10,
   },
-  titleRow: {
+  headerRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
+    gap: 10,
   },
   largeTitle: {
     fontSize: 32,
     fontWeight: '700',
     letterSpacing: -0.7,
   },
-  monthBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  monthControls: {
+  searchToolbar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  monthTogglePill: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monthToggleText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  cycleStepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 4,
-    height: 32,
-    gap: 2,
-  },
-  cycleStepBtn: {
-    width: 26,
-    height: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cycleStepLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    paddingHorizontal: 4,
-  },
-  countText: {
-    fontSize: 13,
-    fontWeight: '500',
   },
   searchField: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 12,
@@ -775,63 +836,59 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
     paddingVertical: 0,
   },
-  chipRow: {
-    gap: 8,
-    paddingRight: 8,
+  activeChipsBar: {
+    marginTop: -2,
   },
-  actionPill: {
+  activeChipsScroll: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    height: 32,
     gap: 6,
+    paddingRight: 8,
   },
-  filterPill: {
-    borderRadius: 999,
-    paddingHorizontal: 13,
-    height: 32,
+  activeChip: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    height: 28,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    gap: 5,
   },
-  filterPillText: {
-    fontSize: 13,
+  activeChipText: {
+    fontSize: 12,
     fontWeight: '600',
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+  activeChipX: {
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 16,
   },
-  categoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+  clearBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  clearText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  metaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  metaText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   errorWrap: {
     paddingHorizontal: 16,
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   errorText: {
     fontSize: 13,
-  },
-  centerBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 36,
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  emptyBody: {
-    fontSize: 15,
-    textAlign: 'center',
   },
   listContent: {
     paddingHorizontal: 16,
@@ -839,10 +896,10 @@ const styles = StyleSheet.create({
   },
   dayHeader: {
     fontSize: 13,
-    fontWeight: '600',
-    paddingHorizontal: 4,
-    paddingTop: 18,
-    paddingBottom: 6,
+    fontWeight: '500',
+    marginTop: 14,
+    marginBottom: 6,
+    paddingHorizontal: 14,
   },
   rowFirst: {
     borderTopLeftRadius: 18,
@@ -858,9 +915,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingVertical: 12,
     minHeight: 58,
     gap: 12,
+  },
+  categoryDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   txMiddle: {
     flex: 1,
@@ -874,76 +936,63 @@ const styles = StyleSheet.create({
   txMeta: {
     fontSize: 13,
   },
+  amountTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   txAmount: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.2,
   },
   loadMoreBtn: {
-    borderRadius: 14,
+    marginTop: 14,
     height: 46,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 14,
   },
   loadMoreText: {
     fontSize: 15,
+    fontWeight: '600',
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  emptyBody: {
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  resetEmptyBtn: {
+    marginTop: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  resetEmptyText: {
+    fontSize: 13,
     fontWeight: '600',
   },
   sheetSafe: {
     flex: 1,
   },
   sheetScroll: {
-    padding: 16,
-    gap: 14,
+    paddingHorizontal: 16,
     paddingBottom: 40,
   },
-  sheetSummary: {
-    padding: 18,
-    gap: 5,
+  segmentCard: {
+    padding: 10,
   },
-  sheetTxTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    letterSpacing: -0.3,
-  },
-  sheetTxAmount: {
-    fontSize: 30,
-    fontWeight: '700',
-    letterSpacing: -0.9,
-    marginVertical: 2,
-  },
-  budgetTypeText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  sheetTxOrig: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  sheetTxRaw: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 6,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 56,
-    gap: 12,
-  },
-  patternRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 4,
-  },
-  patternInput: {
-    fontSize: 16,
-    paddingVertical: 4,
-  },
-  catChoiceRow: {
+  choiceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -952,10 +1001,7 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     fontSize: 15,
-    fontWeight: '400',
-  },
-  footnote: {
-    fontSize: 13,
+    fontWeight: '500',
   },
   tabular: {
     fontVariant: ['tabular-nums'],
