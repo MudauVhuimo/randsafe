@@ -118,6 +118,35 @@ public class TransactionService {
         };
     }
 
+    @Transactional(readOnly = true)
+    public TransactionDto getById(UUID id) {
+        BankTransaction tx = txRepo.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+        return TransactionDto.from(tx);
+    }
+
+    @Transactional
+    public TransactionDto updateIncomeBucket(UUID id, String rawBucket) {
+        BankTransaction tx = txRepo.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+        String normalized = rawBucket == null ? "" : rawBucket.trim().toUpperCase(Locale.ROOT);
+        String slug = switch (normalized) {
+            case "ALLOWANCE" -> "income-allowance";
+            case "EXTRA" -> "extra-money";
+            case "EXCLUDED" -> "reimbursements";
+            default -> throw new IllegalArgumentException(
+                    "Invalid income bucket '" + rawBucket + "'. Expected ALLOWANCE, EXTRA, or EXCLUDED.");
+        };
+        Category target = categoryRepo.findBySlug(slug)
+                .orElseThrow(() -> new NoSuchElementException("Category not found for bucket: " + slug));
+
+        tx.setCategory(target, true);
+        tx.markRecurring(false);
+        txRepo.save(tx);
+        coachCache.deleteAll();
+        return TransactionDto.from(tx);
+    }
+
     @Transactional
     public TransactionDto recategorise(UUID id, RecategoriseRequest req) {
         BankTransaction tx = txRepo.findById(id)

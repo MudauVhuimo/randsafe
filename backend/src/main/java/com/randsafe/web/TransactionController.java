@@ -5,6 +5,7 @@ import com.randsafe.service.TransactionService;
 import com.randsafe.web.dto.PagedResponse;
 import com.randsafe.web.dto.RecategoriseRequest;
 import com.randsafe.web.dto.TransactionDto;
+import com.randsafe.web.dto.UpdateIncomeBucketRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -44,9 +45,20 @@ public class TransactionController {
                 from, to, categoryId, entryType, search, pendingOnly, recurringOnly, maxAbsAmountCents, sort, page, size);
     }
 
+    @GetMapping("/{id}")
+    public TransactionDto getById(@PathVariable UUID id) {
+        return service.getById(id);
+    }
+
     @PatchMapping("/{id}/category")
     public TransactionDto updateCategory(
             @PathVariable UUID id, @Valid @RequestBody RecategoriseRequest body) {
         return service.recategorise(id, body);
+    }
+
+    @PatchMapping("/{id}/income-bucket")
+    public TransactionDto updateIncomeBucket(
+            @PathVariable UUID id, @Valid @RequestBody UpdateIncomeBucketRequest body) {
+        return service.updateIncomeBucket(id, body.bucket());
     }
 }

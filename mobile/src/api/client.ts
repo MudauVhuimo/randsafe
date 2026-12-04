@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 
@@ -12,10 +13,12 @@ import type {
   EntryType,
   HealthResponse,
   ImportSummaryResponse,
+  IncomeBucket,
   PagedResponse,
   ReapplyRulesResponse,
   RecategoriseRequest,
   SafeToSpendResponse,
+  SpendingGroup,
   TransactionDto,
   TransactionSort,
   UpdateBudgetSettingsRequest,
@@ -28,8 +31,21 @@ export interface ApiConfig {
   apiKey?: string;
 }
 
+export function detectMetroApiUrl(): string | null {
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost;
+  if (!hostUri) return null;
+  const host = hostUri.split(':')[0]?.trim();
+  if (!host || host === 'localhost' || host === '127.0.0.1') return null;
+  return `http://${host}:8080`;
+}
+
 export const DEFAULT_API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://10.17.219.44:8080';
+  process.env.EXPO_PUBLIC_API_URL ??
+  detectMetroApiUrl() ??
+  'http://100.94.91.112:8080';
 
 export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
@@ -240,6 +256,32 @@ export async function listTransactions(
     cfg,
     `/api/v1/transactions?${sp.toString()}`,
     { method: 'GET' }
+  );
+}
+
+export async function getTransactionById(
+  cfg: ApiConfig,
+  id: string
+): Promise<TransactionDto> {
+  return requestJson<TransactionDto>(
+    cfg,
+    `/api/v1/transactions/${encodeURIComponent(id)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function updateIncomeBucket(
+  cfg: ApiConfig,
+  id: string,
+  bucket: IncomeBucket
+): Promise<TransactionDto> {
+  return requestJson<TransactionDto>(
+    cfg,
+    `/api/v1/transactions/${encodeURIComponent(id)}/income-bucket`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ bucket }),
+    }
   );
 }
 

@@ -11,6 +11,7 @@ import React, {
 import {
   type ApiConfig,
   DEFAULT_API_BASE_URL,
+  detectMetroApiUrl,
   normalizeBaseUrl,
 } from '@/src/api/client';
 
@@ -49,7 +50,18 @@ export function AppConfigProvider({
         ]);
         if (!mounted) return;
         if (savedUrl && savedUrl.trim().length > 0) {
-          setServerUrl(normalizeBaseUrl(savedUrl));
+          const cleanSaved = normalizeBaseUrl(savedUrl);
+          const metroUrl = detectMetroApiUrl();
+          // If the saved URL was a stale LAN Wi-Fi IP (10.x / 192.168.x) and Expo Metro is live
+          // on a new Wi-Fi IP, auto-switch so changing Wi-Fi networks never breaks the app.
+          const isLanIp = /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(
+            cleanSaved
+          );
+          if (isLanIp && metroUrl && metroUrl !== cleanSaved) {
+            setServerUrl(metroUrl);
+          } else {
+            setServerUrl(cleanSaved);
+          }
         }
         if (savedKey != null) {
           setApiKey(savedKey);

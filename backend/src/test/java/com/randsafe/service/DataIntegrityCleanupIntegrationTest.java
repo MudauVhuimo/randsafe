@@ -150,14 +150,14 @@ class DataIntegrityCleanupIntegrationTest {
         assertThat(subs).filteredOn(s -> s.merchant().equals("Uber One")).first().extracting(SubscriptionScheduleItem::paidThisCycle).isEqualTo(false);
         assertThat(afterBarber.remainingSubscriptionsDueCents()).isEqualTo(37_900L + 4_999L);
 
-        // 5. Verify 3-Way Extra Money: flipping Nov's R350 deposit to Extra Money adds 100% directly to
-        //    spendable pool / remaining budget WITHOUT inflating Allowance or raising autoSaveTargetCents!
-        Category extraMoney = categoryRepo.findBySlug("extra-money").orElseThrow();
+        // 5. Verify 3-Way Extra Money via dedicated updateIncomeBucket endpoint:
+        //    flipping Nov's R350 deposit to EXTRA adds 100% directly to spendable pool / remaining budget
+        //    WITHOUT inflating Allowance or raising autoSaveTargetCents!
         var excludedDeposit = afterBarber.cycleDeposits().stream()
                 .filter(d -> "EXCLUDED".equals(d.incomeBucket()))
                 .findFirst()
                 .orElseThrow();
-        transactionService.recategorise(excludedDeposit.id(), new RecategoriseRequest(extraMoney.getId(), false, null));
+        transactionService.updateIncomeBucket(excludedDeposit.id(), "EXTRA");
 
         SafeToSpendResponse withExtra = budgetService.computeSafeToSpend("2026-11", today);
         assertThat(withExtra.cycleIncomeCents()).isEqualTo(200_000L); // base allowance unchanged!

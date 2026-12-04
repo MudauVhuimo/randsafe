@@ -18,12 +18,10 @@ import {
   getAnalyticsSummary,
   getCoachInsights,
   getSafeToSpend,
-  listCategories,
-  recategoriseTransaction,
+  updateIncomeBucket,
 } from '@/src/api/client';
 import type {
   AnalyticsSummaryResponse,
-  CategoryDto,
   CoachInsightResponse,
   DepositItem,
   IncomeBucket,
@@ -89,7 +87,6 @@ export default function TodayScreen() {
     null
   );
   const [coach, setCoach] = useState<CoachInsightResponse | null>(null);
-  const [categories, setCategories] = useState<CategoryDto[]>([]);
 
   const [loadingDash, setLoadingDash] = useState(true);
   const [loadingCoach, setLoadingCoach] = useState(false);
@@ -97,9 +94,10 @@ export default function TodayScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
-  const [updatingDepositId, setUpdatingDepositId] = useState<string | null>(
-    null
-  );
+  const [optimisticBuckets, setOptimisticBuckets] = useState<
+    Record<string, IncomeBucket>
+  >({});
+  const [bucketError, setBucketError] = useState<string | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownQuery | null>(null);
 
   const loadCoach = useCallback(
@@ -124,14 +122,13 @@ export default function TodayScreen() {
       else setLoadingDash(true);
       setError(null);
       try {
-        const [dash, summary, cats] = await Promise.all([
+        const [dash, summary] = await Promise.all([
           getSafeToSpend(apiConfig, cycleKey),
           getAnalyticsSummary(apiConfig, cycleKey, 12).catch(() => null),
-          listCategories(apiConfig).catch(() => [] as CategoryDto[]),
         ]);
         setDashboard(dash);
+        setOptimisticBuckets({});
         if (summary) setAnalytics(summary);
-        if (cats.length > 0) setCategories(cats);
         void loadCoach(dash.cycleKey, false);
       } catch (err) {
         setError(
@@ -161,26 +158,21 @@ export default function TodayScreen() {
     deposit: DepositItem,
     nextBucket: IncomeBucket
   ) {
-    const slug =
-      nextBucket === 'ALLOWANCE'
-        ? 'income-allowance'
-        : nextBucket === 'EXTRA'
-          ? 'extra-money'
-          : 'reimbursements';
-    const target = categories.find((c) => c.slug === slug);
-    if (!target || target.id === deposit.category.id) return;
-
-    setUpdatingDepositId(deposit.id);
+    setBucketError(null);
+    setOptimisticBuckets((prev) => ({ ...prev, [deposit.id]: nextBucket }));
     try {
-      await recategoriseTransaction(apiConfig, deposit.id, {
-        categoryId: target.id,
-        createRule: false,
-        rulePattern: null,
-      });
+      await updateIncomeBucket(apiConfig, deposit.id, nextBucket);
       hapticSuccess();
       bumpDataVersion();
-    } finally {
-      setUpdatingDepositId(null);
+    } catch (err) {
+      setOptimisticBuckets((prev) => {
+        const copy = { ...prev };
+        delete copy[deposit.id];
+        return copy;
+      });
+      setBucketError(
+        err instanceof Error ? err.message : 'Unable to update deposit bucket'
+      );
     }
   }
 
@@ -984,6 +976,14 @@ export default function TodayScreen() {
 
               <SectionFooter text="Only your recurring Allowance sets your savings target. Flip extra spending money (e.g. takeaway cash from family) to Extra so it adds 100% to your budget without flagging you over budget." />
 
+              {bucketError && (
+                <GroupedCard style={styles.alertCard}>
+                  <Text style={[styles.footnote, { color: theme.destructive }]}>
+                    {bucketError}
+                  </Text>
+                </GroupedCard>
+              )}
+
               <GroupedCard>
                 {dashboard.cycleDeposits.length === 0 ? (
                   <View style={styles.emptyHistory}>
@@ -998,13 +998,13 @@ export default function TodayScreen() {
                 ) : (
                   dashboard.cycleDeposits.map((dep, idx) => {
                     const currentBucket: IncomeBucket =
+                      optimisticBuckets[dep.id] ??
                       dep.incomeBucket ??
                       (dep.category.slug === 'income-allowance'
                         ? 'ALLOWANCE'
                         : dep.category.slug === 'extra-money'
                           ? 'EXTRA'
                           : 'EXCLUDED');
-                    const busy = updatingDepositId === dep.id;
 
                     return (
                       <React.Fragment key={dep.id}>
@@ -1044,21 +1044,13 @@ export default function TodayScreen() {
                             </Text>
                           </View>
 
-                          {busy ? (
-                            <ActivityIndicator
-                              size="small"
-                              color={theme.tint}
-                              style={{ alignSelf: 'flex-start' }}
-                            />
-                          ) : (
-                            <SegmentedControl
-                              options={INCOME_BUCKET_OPTIONS}
-                              value={currentBucket}
-                              onChange={(next) =>
-                                void handleSetDepositBucket(dep, next)
-                              }
-                            />
-                          )}
+                          <SegmentedControl
+                            options={INCOME_BUCKET_OPTIONS}
+                            value={currentBucket}
+                            onChange={(next) =>
+                              void handleSetDepositBucket(dep, next)
+                            }
+                          />
                         </View>
                       </React.Fragment>
                     );

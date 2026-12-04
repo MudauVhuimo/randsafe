@@ -108,4 +108,26 @@ class TransactionControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Error"));
     }
+
+    @Test
+    void patchIncomeBucketUpdatesDepositBucket() throws Exception {
+        UUID txId = UUID.randomUUID();
+        when(transactionService.updateIncomeBucket(eq(txId), eq("EXTRA"))).thenReturn(sampleTx(txId));
+
+        mockMvc.perform(patch("/api/v1/transactions/" + txId + "/income-bucket")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bucket\":\"EXTRA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(txId.toString()));
+    }
+
+    @Test
+    void getTransactionByIdReturnsSingleTransaction() throws Exception {
+        UUID txId = UUID.randomUUID();
+        when(transactionService.getById(eq(txId))).thenReturn(sampleTx(txId));
+
+        mockMvc.perform(get("/api/v1/transactions/" + txId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").value("Checkers"));
+    }
 }
