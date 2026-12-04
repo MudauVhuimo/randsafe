@@ -29,13 +29,12 @@ import {
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
-  LiquidGlassSurface,
+  MonthCycleSwitcher,
   SectionFooter,
   SectionHeader,
   SegmentedControl,
 } from '@/src/components/AppleUI';
 import {
-  ChevronLeftIcon,
   ChevronRightIcon,
   CoinsIcon,
   MinusIcon,
@@ -164,44 +163,20 @@ export default function InsightsScreen() {
             tintColor={theme.tint}
           />
         }>
-        {/* Header + Pure White Liquid Glass Month Switcher */}
+        {/* Header + Unified White-on-Liquid-Glass Month Switcher */}
         <View style={styles.headerRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Insights
           </Text>
           {data && (
-            <LiquidGlassSurface style={styles.cycleControl}>
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  setSelectedCycle(shiftCycleKey(data.cycleKey, -1));
-                }}
-                hitSlop={10}
-                style={styles.cycleIconBtn}>
-                <ChevronLeftIcon size={12} color={theme.glassContent} />
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  if (selectedCycle) {
-                    hapticSelection();
-                    setSelectedCycle(undefined);
-                  }
-                }}>
-                <Text
-                  style={[styles.cycleLabel, { color: theme.glassContent }]}>
-                  {formatCycleLabel(data.cycleKey)}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  setSelectedCycle(shiftCycleKey(data.cycleKey, 1));
-                }}
-                hitSlop={10}
-                style={styles.cycleIconBtn}>
-                <ChevronRightIcon size={12} color={theme.glassContent} />
-              </Pressable>
-            </LiquidGlassSurface>
+            <MonthCycleSwitcher
+              label={formatCycleLabel(data.cycleKey)}
+              onPrev={() => setSelectedCycle(shiftCycleKey(data.cycleKey, -1))}
+              onNext={() => setSelectedCycle(shiftCycleKey(data.cycleKey, 1))}
+              onLabelPress={
+                selectedCycle ? () => setSelectedCycle(undefined) : undefined
+              }
+            />
           )}
         </View>
 

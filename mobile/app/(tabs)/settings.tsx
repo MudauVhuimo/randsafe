@@ -40,10 +40,12 @@ import type {
   SavingsIntensity,
 } from '@/src/api/types';
 import {
+  GlassActionPill,
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
   hapticSuccess,
+  MonthCycleSwitcher,
   PrimaryButton,
   SectionFooter,
   SectionHeader,
@@ -54,7 +56,6 @@ import {
   BellIcon,
   CalendarIcon,
   CheckIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   MinusIcon,
   OnPaceGlyph,
@@ -436,7 +437,29 @@ export default function PlanScreen() {
       <ScrollView
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}>
-        <Text style={[styles.largeTitle, { color: theme.label }]}>Plan</Text>
+        {/* Consistent Header Row with White-on-Liquid-Glass Contextual Action */}
+        <View style={styles.headerRow}>
+          <Text style={[styles.largeTitle, { color: theme.label }]}>Plan</Text>
+          {section === 'CAPS' ? (
+            <GlassActionPill
+              icon={<PlusIcon size={14} color={theme.glassContent} />}
+              label="Cap"
+              onPress={() => setCapSheetOpen(true)}
+            />
+          ) : section === 'RULES' ? (
+            <GlassActionPill
+              icon={<PlusIcon size={14} color={theme.glassContent} />}
+              label="Rule"
+              onPress={() => setRuleSheetOpen(true)}
+            />
+          ) : (
+            <GlassActionPill
+              icon={<UploadArrowIcon size={14} color={theme.glassContent} />}
+              label="Import"
+              onPress={() => router.push('/import')}
+            />
+          )}
+        </View>
 
         <SegmentedControl
           options={PLAN_SEGMENTS}
@@ -656,33 +679,21 @@ export default function PlanScreen() {
         {/* CAPS TAB */}
         {section === 'CAPS' && (
           <>
-            <SectionHeader
-              title="Monthly caps"
-              compact
-              trailing={
-                <View style={styles.cycleInline}>
-                  <Pressable
-                    onPress={() => {
-                      hapticSelection();
-                      setEnvCycleKey((k) => (k ? shiftCycleKey(k, -1) : k));
-                    }}
-                    hitSlop={10}>
-                    <ChevronLeftIcon size={13} color={theme.tint} />
-                  </Pressable>
-                  <Text style={[styles.footnote, { color: theme.label }]}>
-                    {envCycleKey ? formatCycleLabel(envCycleKey) : '...'}
-                  </Text>
-                  <Pressable
-                    onPress={() => {
-                      hapticSelection();
-                      setEnvCycleKey((k) => (k ? shiftCycleKey(k, 1) : k));
-                    }}
-                    hitSlop={10}>
-                    <ChevronRightIcon size={13} color={theme.tint} />
-                  </Pressable>
-                </View>
-              }
-            />
+            <View style={styles.capsHeaderRow}>
+              <Text
+                style={[styles.capsSectionLabel, { color: theme.secondaryLabel }]}>
+                Monthly caps
+              </Text>
+              <MonthCycleSwitcher
+                label={envCycleKey ? formatCycleLabel(envCycleKey) : '...'}
+                onPrev={() =>
+                  setEnvCycleKey((k) => (k ? shiftCycleKey(k, -1) : k))
+                }
+                onNext={() =>
+                  setEnvCycleKey((k) => (k ? shiftCycleKey(k, 1) : k))
+                }
+              />
+            </View>
 
             <GroupedCard>
               {envelopes.length === 0 ? (
@@ -1230,6 +1241,25 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 116,
     gap: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  capsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 14,
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  capsSectionLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.05,
   },
   largeTitle: {
     fontSize: 32,

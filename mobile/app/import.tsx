@@ -115,7 +115,6 @@ export default function ImportModalScreen() {
       edges={['top', 'bottom']}>
       <SheetHeader
         title="Import Statement"
-        onCancel={() => router.back()}
         onDone={() => router.back()}
         doneLabel="Done"
       />

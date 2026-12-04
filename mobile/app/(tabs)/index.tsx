@@ -24,10 +24,11 @@ import type {
 } from '@/src/api/types';
 import {
   AnimatedProgressBar,
+  GlassActionPill,
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
-  LiquidGlassSurface,
+  MonthCycleSwitcher,
   PrimaryButton,
   SectionFooter,
   SectionHeader,
@@ -35,7 +36,6 @@ import {
 import {
   CardIcon,
   CashNoteIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   DueClockGlyph,
   OnPaceGlyph,
@@ -215,7 +215,7 @@ export default function HomeScreen() {
             tintColor={theme.tint}
           />
         }>
-        {/* Clean Editorial Header: Time-of-day Greeting + Cycle Subtitle + Pure White Liquid Glass Import */}
+        {/* Clean Editorial Header: Time-of-day Greeting + Pure White Liquid Glass Import */}
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
             <Text
@@ -225,57 +225,41 @@ export default function HomeScreen() {
               style={[styles.largeTitle, { color: theme.label }]}>
               {getTimeOfDayGreeting(displayName)}
             </Text>
-            <View style={styles.subtitleRow}>
-              <Pressable
-                onPress={() => handleStepCycle(-1)}
-                hitSlop={10}
-                style={styles.inlineChevron}>
-                <ChevronLeftIcon size={12} color={theme.secondaryLabel} />
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  if (selectedCycle) {
-                    hapticSelection();
-                    setSelectedCycle(undefined);
-                  }
-                }}>
-                <Text
-                  style={[
-                    styles.headerSub,
-                    styles.tabular,
-                    { color: theme.secondaryLabel },
-                  ]}>
-                  {dashboard
-                    ? `${formatCycleLabel(dashboard.cycleKey)} · ${dashboard.daysRemaining}d left`
-                    : selectedCycle ?? 'Current cycle'}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => handleStepCycle(1)}
-                hitSlop={10}
-                style={styles.inlineChevron}>
-                <ChevronRightIcon size={12} color={theme.secondaryLabel} />
-              </Pressable>
-            </View>
           </View>
 
-          <LiquidGlassSurface style={styles.importPillGlass}>
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                router.push('/import');
-              }}
-              style={({ pressed }) => [
-                styles.importPill,
-                { opacity: pressed ? 0.72 : 1 },
+          <GlassActionPill
+            icon={<UploadArrowIcon size={14} color={theme.glassContent} />}
+            label="Import"
+            onPress={() => router.push('/import')}
+          />
+        </View>
+
+        {/* Unified Liquid Glass Month Switcher + Days Remaining */}
+        <View style={styles.cycleSubRow}>
+          <MonthCycleSwitcher
+            label={
+              dashboard
+                ? formatCycleLabel(dashboard.cycleKey)
+                : selectedCycle
+                  ? formatCycleLabel(selectedCycle)
+                  : 'Current'
+            }
+            onPrev={() => handleStepCycle(-1)}
+            onNext={() => handleStepCycle(1)}
+            onLabelPress={
+              selectedCycle ? () => setSelectedCycle(undefined) : undefined
+            }
+          />
+          {dashboard && (
+            <Text
+              style={[
+                styles.headerSub,
+                styles.tabular,
+                { color: theme.secondaryLabel },
               ]}>
-              <UploadArrowIcon size={14} color={theme.glassContent} />
-              <Text
-                style={[styles.importPillText, { color: theme.glassContent }]}>
-                Import
-              </Text>
-            </Pressable>
-          </LiquidGlassSurface>
+              {dashboard.daysRemaining}d left
+            </Text>
+          )}
         </View>
 
         {loadingDash && !dashboard && (
@@ -775,7 +759,9 @@ export default function HomeScreen() {
                       <View style={styles.coachListBlock}>
                         {coach.moneyLeaks.map((leak, idx) => (
                           <View key={idx} style={styles.coachPointRow}>
-                            <DueClockGlyph size={15} color={theme.warning} />
+                            <View style={styles.coachIconWrap}>
+                              <DueClockGlyph size={15} color={theme.warning} />
+                            </View>
                             <Text
                               style={[
                                 styles.coachPointText,
@@ -795,7 +781,9 @@ export default function HomeScreen() {
                       <View style={styles.coachListBlock}>
                         {coach.actionSteps.map((step, idx) => (
                           <View key={idx} style={styles.coachPointRow}>
-                            <OnPaceGlyph size={15} color={theme.tint} />
+                            <View style={styles.coachIconWrap}>
+                              <OnPaceGlyph size={15} color={theme.tint} />
+                            </View>
                             <Text
                               style={[
                                 styles.coachPointText,
@@ -960,12 +948,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 18,
+    marginBottom: 12,
+  },
+  cycleSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
   },
   titleBlock: {
     flex: 1,
     marginRight: 10,
-    gap: 3,
   },
   largeTitle: {
     fontSize: 28,
@@ -973,34 +966,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.7,
     lineHeight: 34,
   },
-  subtitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  inlineChevron: {
-    paddingVertical: 2,
-    paddingHorizontal: 2,
-  },
   headerSub: {
     fontSize: 13,
     fontWeight: '500',
-  },
-  importPillGlass: {
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  importPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    height: 36,
-    gap: 7,
-  },
-  importPillText: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.1,
   },
   // Pure Apple Card Hero (EXACT Screenshot 1 calm restraint)
   heroCard: {
@@ -1121,6 +1089,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
+  },
+  coachIconWrap: {
+    width: 18,
+    alignItems: 'center',
+    marginTop: 2.5,
   },
   coachPointText: {
     flex: 1,

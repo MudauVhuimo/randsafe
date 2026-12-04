@@ -20,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
+import { ChevronLeftIcon, ChevronRightIcon } from '@/src/components/RandsafeIcons';
 import { useTheme } from '@/src/theme/useTheme';
 
 export function hapticSelection() {
@@ -85,6 +86,120 @@ export function LiquidGlassSurface({
       ]}>
       {children}
     </View>
+  );
+}
+
+/**
+ * Unified white-on-Liquid-Glass month cycle switcher (< Nov 2026 >) shared across Home,
+ * Activity, Insights, and Plan -> Caps so month navigation is 100% consistent app-wide.
+ */
+export function MonthCycleSwitcher({
+  label,
+  onPrev,
+  onNext,
+  onLabelPress,
+  disableNext = false,
+}: {
+  label: string;
+  onPrev: () => void;
+  onNext: () => void;
+  onLabelPress?: () => void;
+  disableNext?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <LiquidGlassSurface style={styles.cyclePillGlass}>
+      <View style={styles.cyclePillInner}>
+        <Pressable
+          onPress={() => {
+            hapticSelection();
+            onPrev();
+          }}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.cycleArrowBtn,
+            pressed && { opacity: 0.6 },
+          ]}>
+          <ChevronLeftIcon size={12} color={theme.glassContent} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            if (onLabelPress) {
+              hapticSelection();
+              onLabelPress();
+            }
+          }}
+          disabled={!onLabelPress}
+          style={({ pressed }) => [
+            styles.cycleLabelWrap,
+            onLabelPress && pressed && { opacity: 0.7 },
+          ]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.cyclePillLabel, { color: theme.glassContent }]}>
+            {label}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            if (!disableNext) {
+              hapticSelection();
+              onNext();
+            }
+          }}
+          disabled={disableNext}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.cycleArrowBtn,
+            (pressed || disableNext) && { opacity: disableNext ? 0.35 : 0.6 },
+          ]}>
+          <ChevronRightIcon size={12} color={theme.glassContent} />
+        </Pressable>
+      </View>
+    </LiquidGlassSurface>
+  );
+}
+
+/**
+ * Unified white-on-Liquid-Glass action pill (Import, + Cap, + Rule, Filter) shared across all tabs.
+ * Always renders pure #FFFFFF icon and label inside Liquid Glass.
+ */
+export function GlassActionPill({
+  icon,
+  label,
+  badgeCount,
+  onPress,
+}: {
+  icon?: React.ReactNode;
+  label: string;
+  badgeCount?: number;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <LiquidGlassSurface style={styles.actionPillGlass}>
+      <Pressable
+        onPress={() => {
+          hapticSelection();
+          onPress();
+        }}
+        style={({ pressed }) => [
+          styles.actionPillInner,
+          pressed && { opacity: 0.72 },
+        ]}>
+        {icon}
+        <Text style={[styles.actionPillLabel, { color: theme.glassContent }]}>
+          {label}
+        </Text>
+        {badgeCount != null && badgeCount > 0 && (
+          <View style={styles.actionPillBadge}>
+            <Text style={styles.actionPillBadgeText}>{badgeCount}</Text>
+          </View>
+        )}
+      </Pressable>
+    </LiquidGlassSurface>
   );
 }
 
@@ -361,12 +476,14 @@ export function PrimaryButton({
 export function SheetHeader({
   title,
   onCancel,
+  cancelLabel = 'Cancel',
   onDone,
   doneLabel = 'Save',
   saving = false,
 }: {
   title: string;
-  onCancel: () => void;
+  onCancel?: () => void;
+  cancelLabel?: string;
   onDone?: () => void;
   doneLabel?: string;
   saving?: boolean;
@@ -378,10 +495,16 @@ export function SheetHeader({
         styles.sheetHeader,
         { borderBottomColor: theme.separator, backgroundColor: theme.surface },
       ]}>
-      <Pressable onPress={onCancel} hitSlop={10} style={styles.sheetSideBtn}>
-        <Text style={[styles.sheetCancel, { color: theme.secondaryLabel }]}>
-          Cancel
-        </Text>
+      <Pressable
+        onPress={onCancel}
+        disabled={!onCancel}
+        hitSlop={10}
+        style={styles.sheetSideBtn}>
+        {onCancel ? (
+          <Text style={[styles.sheetCancel, { color: theme.secondaryLabel }]}>
+            {cancelLabel}
+          </Text>
+        ) : null}
       </Pressable>
       <Text style={[styles.sheetTitle, { color: theme.label }]} numberOfLines={1}>
         {title}
@@ -404,6 +527,66 @@ export function SheetHeader({
 }
 
 const styles = StyleSheet.create({
+  cyclePillGlass: {
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  cyclePillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 36,
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  cycleArrowBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cycleLabelWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 74,
+  },
+  cyclePillLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    fontVariant: ['tabular-nums'],
+  },
+  actionPillGlass: {
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  actionPillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 36,
+    paddingHorizontal: 14,
+    gap: 6,
+  },
+  actionPillLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  actionPillBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionPillBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
   brandBadge: {
     alignItems: 'center',
     justifyContent: 'center',
