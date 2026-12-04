@@ -221,4 +221,57 @@ class DataIntegrityCleanupIntegrationTest {
         assertThat(kfcDrilldown.totalElements()).isEqualTo(kfcTop.swipeCount());
         assertThat(Math.abs(kfcDrilldown.totalAmountCents())).isEqualTo(kfcTop.totalSpentCents());
     }
+
+    @Test
+    void merchantNameCleanerStripsSaGatewaysAndProtectsAiAndUserNames() {
+        assertThat(MerchantNameCleaner.clean("YOCO *CAMPUS COFFEE PTY LTD #12", ""))
+                .isEqualTo("Campus Coffee");
+        assertThat(MerchantNameCleaner.clean("IKHOKHA *ABC HOLDINGS T/A FRESH CUTS ZA", ""))
+                .isEqualTo("Fresh Cuts");
+        assertThat(MerchantNameCleaner.clean("PAYFAST *STUDY BOOKS (PTY) LTD", ""))
+                .isEqualTo("Study Books");
+        assertThat(MerchantNameCleaner.needsAiNamingCleanup("KFC", "KFC Braamfontein")).isFalse();
+        assertThat(MerchantNameCleaner.needsAiNamingCleanup("Some Very Long Cryptic Merchant Name Here", "")).isTrue();
+
+        String namesCsv = """
+                Nr,Account,Posting Date,Transaction Date,Description,Original Description,Parent Category,Category,Money In,Money Out,Fee,Balance
+                1,9999000001,2026-11-10,2026-11-10 11:00,YOCO *CAMPUS COFFEE PTY LTD #12,YOCO *CAMPUS COFFEE PTY LTD #12,Living,Other,,-45.00,,1000.00
+                2,9999000001,2026-11-11,2026-11-11 12:00,POS Purchase UNUSUAL LONG VENDOR NAME 88421,POS Purchase UNUSUAL LONG VENDOR NAME 88421,Living,Other,,-80.00,,920.00
+                """;
+        var imported = csvImportService.importCsv(
+                "CAPITEC",
+                "names-test.csv",
+                new ByteArrayInputStream(namesCsv.getBytes(StandardCharsets.UTF_8)));
+        assertThat(imported.importedRows()).isEqualTo(2);
+
+        var txs = txRepo.findAll();
+        var coffee = txs.stream()
+                .filter(t -> t.getDescription().contains("CAMPUS COFFEE"))
+                .findFirst()
+                .orElseThrow();
+        var vendor = txs.stream()
+                .filter(t -> t.getDescription().contains("UNUSUAL LONG VENDOR"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(coffee.getDisplayName()).isEqualTo("Campus Coffee");
+
+        // Simulate AI-cleaned name and confirm RULE refresh never overwrites AI
+        assertThat(vendor.updateDisplayName("Campus Vendor", com.randsafe.domain.DisplayNameSource.AI)).isTrue();
+        txRepo.save(vendor);
+        dataCleanupService.refreshCleanDisplayNames();
+        assertThat(txRepo.findById(vendor.getId()).orElseThrow().getDisplayName()).isEqualTo("Campus Vendor");
+
+        // Simulate USER manual rename via recategorise and confirm neither RULE nor AI overwrites USER
+        var shopping = categoryRepo.findBySlug("shopping-personal").orElseThrow();
+        var renamed = transactionService.recategorise(
+                vendor.getId(), new RecategoriseRequest(shopping.getId(), false, null, "My Local Spot"));
+        assertThat(renamed.displayName()).isEqualTo("My Local Spot");
+
+        dataCleanupService.refreshCleanDisplayNames();
+        var reloaded = txRepo.findById(vendor.getId()).orElseThrow();
+        assertThat(reloaded.getDisplayName()).isEqualTo("My Local Spot");
+        assertThat(reloaded.updateDisplayName("AI Attempt", com.randsafe.domain.DisplayNameSource.AI)).isFalse();
+        assertThat(reloaded.getDisplayName()).isEqualTo("My Local Spot");
+    }
 }

@@ -1,8 +1,10 @@
 package com.randsafe.service;
 
+import com.randsafe.domain.DisplayNameSource;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CoachInsightCacheRepository;
 import com.randsafe.web.dto.ReapplyRulesResponse;
+import java.util.concurrent.CompletableFuture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -53,6 +55,7 @@ public class DataCleanupService {
         categorisationService.reapplyRulesToUnlockedTransactions();
         try {
             aiCategorisationService.organiseUncategorisedAutomatically(true);
+            aiCategorisationService.cleanVerboseNamesWithAi();
         } catch (Exception ex) {
             log.warn("Auto-organise fallback during import: {}", ex.getMessage());
             allowanceDetector.detectAndClassifyIncome();
@@ -83,9 +86,11 @@ public class DataCleanupService {
         var all = txRepo.findAll();
         int updated = 0;
         for (var tx : all) {
+            if (tx.getDisplayNameSource() != null && tx.getDisplayNameSource() != DisplayNameSource.RULE) {
+                continue;
+            }
             String clean = MerchantNameCleaner.clean(tx.getDescription(), tx.getOriginalDescription());
-            if (tx.getDisplayName() == null || tx.getDisplayName().isBlank() || !tx.getDisplayName().equals(clean)) {
-                tx.updateDisplayName(clean);
+            if (tx.updateDisplayName(clean, DisplayNameSource.RULE)) {
                 txRepo.save(tx);
                 updated++;
             }
@@ -97,6 +102,8 @@ public class DataCleanupService {
      * Automatically cleans already-imported local H2 data on startup without making blocking
      * external network calls (scrubs legacy false recurring flags like KFC, applies P2P
      * Transfers & Lending grouping, and separates recurring payday allowance from ad-hoc Money In).
+     * When Gemini is configured, also launches a non-blocking background pass to shorten any
+     * remaining verbose/cryptic RULE-sourced transaction names across all categories.
      */
     @EventListener(ApplicationReadyEvent.class)
     public void cleanExistingDataOnStartup() {
@@ -110,6 +117,15 @@ public class DataCleanupService {
                     "Randsafe startup data hygiene complete: evaluated {} unlocked transactions, updated {}",
                     res.evaluatedTransactions(),
                     res.updatedTransactions());
+            if (aiCategorisationService.isGeminiConfigured()) {
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        aiCategorisationService.cleanVerboseNamesWithAi();
+                    } catch (Exception ex) {
+                        log.warn("Background AI display-name cleanup skipped: {}", ex.getMessage());
+                    }
+                });
+            }
         } catch (Exception ex) {
             log.warn("Startup data hygiene skipped: {}", ex.getMessage());
         }

@@ -2,6 +2,7 @@ package com.randsafe.service;
 
 import com.randsafe.domain.BankTransaction;
 import com.randsafe.domain.Category;
+import com.randsafe.domain.DisplayNameSource;
 import com.randsafe.domain.EntryType;
 import com.randsafe.domain.RuleMatchField;
 import com.randsafe.domain.RuleMatchType;
@@ -170,6 +171,9 @@ public class TransactionService {
 
         tx.setCategory(target, true);
         tx.markRecurring("subscriptions".equals(target.getSlug()) && tx.getAmountCents() < 0);
+        if (req.displayName() != null && !req.displayName().isBlank()) {
+            tx.updateDisplayName(req.displayName().trim(), DisplayNameSource.USER);
+        }
         txRepo.save(tx);
         coachCache.deleteAll();
 

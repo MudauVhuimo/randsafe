@@ -3,6 +3,7 @@ package com.randsafe.service;
 import com.randsafe.domain.BankTransaction;
 import com.randsafe.domain.Category;
 import com.randsafe.domain.CategoryRule;
+import com.randsafe.domain.DisplayNameSource;
 import com.randsafe.domain.EntryType;
 import com.randsafe.domain.RuleMatchField;
 import com.randsafe.domain.RuleMatchType;
@@ -155,9 +156,15 @@ public class AiCategorisationService {
         this.restClient = RestClient.builder().baseUrl(geminiBaseUrl).build();
     }
 
+    public boolean isGeminiConfigured() {
+        return !geminiApiKey.isBlank();
+    }
+
     @Transactional
     public AiOrganiseResponse organiseUncategorised() {
-        return runOrganise(true, false);
+        AiOrganiseResponse res = runOrganise(true, false);
+        cleanVerboseNamesWithAi();
+        return res;
     }
 
     @Transactional
@@ -309,8 +316,7 @@ public class AiCategorisationService {
             for (BankTransaction tx : unlocked) {
                 String key = sanitizeMerchant(tx.getDescription()).toUpperCase(Locale.ROOT);
                 String aiClean = cleanNamesByMerchantUpper.get(key);
-                if (aiClean != null && !aiClean.equals(tx.getDisplayName())) {
-                    tx.updateDisplayName(aiClean);
+                if (aiClean != null && tx.updateDisplayName(aiClean, DisplayNameSource.AI)) {
                     txRepo.save(tx);
                 }
             }
@@ -327,6 +333,145 @@ public class AiCategorisationService {
                 rulesCreated,
                 reapply.updatedTransactions() + incomeUpdated,
                 changes);
+    }
+
+    /**
+     * Universal AI display-name cleanup across ALL individual transactions (every category,
+     * locked or unlocked) whose current name still came from RULE and remains verbose/cryptic.
+     * Persists results with DisplayNameSource.AI so startup hygiene never overwrites them,
+     * while never overwriting USER-renamed transactions.
+     */
+    @Transactional
+    public int cleanVerboseNamesWithAi() {
+        if (geminiApiKey.isBlank()) {
+            return 0;
+        }
+        List<BankTransaction> all = txRepo.findAll();
+        Map<String, List<BankTransaction>> byKey = new LinkedHashMap<>();
+        Map<String, String> sampleCurrent = new LinkedHashMap<>();
+        Map<String, String> sampleRaw = new LinkedHashMap<>();
+
+        for (BankTransaction tx : all) {
+            if (tx.getDisplayNameSource() != DisplayNameSource.RULE) {
+                continue;
+            }
+            String current = tx.getDisplayName();
+            if (!MerchantNameCleaner.needsAiNamingCleanup(current, tx.getDescription())) {
+                continue;
+            }
+            String key = sanitizeMerchant(tx.getDescription()).toUpperCase(Locale.ROOT);
+            if (key.length() < 3) {
+                continue;
+            }
+            byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(tx);
+            sampleCurrent.putIfAbsent(key, current == null ? "" : current);
+            sampleRaw.putIfAbsent(key, tx.getDescription());
+        }
+
+        if (byKey.isEmpty()) {
+            return 0;
+        }
+
+        List<String> keys = byKey.entrySet().stream()
+                .sorted(Comparator
+                        .comparingInt((Map.Entry<String, List<BankTransaction>> e) -> e.getValue().size()).reversed()
+                        .thenComparingInt(e -> -sampleCurrent.getOrDefault(e.getKey(), "").length()))
+                .limit(80)
+                .map(Map.Entry::getKey)
+                .toList();
+
+        Map<String, String> improved = callGeminiForDisplayNames(keys, sampleCurrent, sampleRaw);
+        if (improved == null || improved.isEmpty()) {
+            return 0;
+        }
+
+        int updated = 0;
+        for (Map.Entry<String, String> entry : improved.entrySet()) {
+            List<BankTransaction> matches = byKey.get(entry.getKey());
+            if (matches == null) {
+                continue;
+            }
+            String clean = entry.getValue();
+            if (clean == null || clean.isBlank() || clean.length() > 36) {
+                continue;
+            }
+            for (BankTransaction tx : matches) {
+                if (tx.updateDisplayName(clean, DisplayNameSource.AI)) {
+                    txRepo.save(tx);
+                    updated++;
+                }
+            }
+        }
+        if (updated > 0) {
+            log.info("Gemini AI display-name cleanup shortened {} individual transactions", updated);
+        }
+        return updated;
+    }
+
+    private Map<String, String> callGeminiForDisplayNames(
+            List<String> keys,
+            Map<String, String> sampleCurrent,
+            Map<String, String> sampleRaw) {
+        try {
+            List<Map<String, String>> payload = keys.stream()
+                    .map(k -> Map.of(
+                            "key", k,
+                            "currentName", sampleCurrent.getOrDefault(k, ""),
+                            "rawDescription", sampleRaw.getOrDefault(k, "")))
+                    .toList();
+
+            String itemsJson = objectMapper.writeValueAsString(payload);
+            String prompt = """
+                    You clean overly long or cryptic South African Capitec bank transaction descriptions into short, scannable human merchant/counterparty names for a mobile finance feed.
+                    Rules:
+                    - Keep names crisp (2 to 24 characters) and immediately recognizable.
+                    - Strip payment gateway prefixes (Yoco, PayFast, iKhokha, SnapScan, Zapper, Ozow), legal suffixes ((Pty) Ltd, CC), store numbers, city/suburb tails, and boilerplate ("POS Purchase", "Banking App Immediate Payment").
+                    - For person-to-person transfers, preserve the recipient/sender's name clearly (e.g. "PayShap · Sipho" or "Transfer · Mom").
+                    - NEVER merge distinct products from the same parent company (keep "Uber One", "Uber Eats", "Uber" separate; keep "Google One", "YouTube", "Google Gemini" separate).
+                    - Only return entries where you meaningfully shorten or clarify "currentName".
+                    - Return STRICT JSON array: [{"key": string, "cleanName": string}]
+
+                    ITEMS:
+                    """ + itemsJson;
+
+            Map<String, Object> body = Map.of(
+                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                    "generationConfig", Map.of(
+                            "responseMimeType", "application/json",
+                            "temperature", 0.1));
+
+            String raw = restClient.post()
+                    .uri("/v1beta/models/{model}:generateContent?key={key}", geminiModel, geminiApiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+
+            if (raw == null || raw.isBlank()) {
+                return Map.of();
+            }
+            JsonNode root = objectMapper.readTree(raw);
+            String text = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asString("");
+            if (text.isBlank()) {
+                return Map.of();
+            }
+            JsonNode arr = objectMapper.readTree(text);
+            if (!arr.isArray()) {
+                return Map.of();
+            }
+            Map<String, String> out = new LinkedHashMap<>();
+            for (JsonNode item : arr) {
+                String k = item.path("key").asString("").trim().toUpperCase(Locale.ROOT);
+                String c = item.path("cleanName").asString("").trim();
+                if (!k.isEmpty() && !c.isEmpty() && c.length() <= 36) {
+                    out.put(k, c);
+                }
+            }
+            return out;
+        } catch (Exception ex) {
+            log.warn("Gemini display-name cleanup failed, keeping rule-cleaned names: {}", ex.getMessage());
+            return Map.of();
+        }
     }
 
     private List<AiSuggestion> callGemini(List<MerchantCandidate> candidates) {

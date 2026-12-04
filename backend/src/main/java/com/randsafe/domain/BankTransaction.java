@@ -44,6 +44,10 @@ public class BankTransaction {
     @Column(name = "display_name", length = 120)
     private String displayName;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "display_name_source", nullable = false, length = 16)
+    private DisplayNameSource displayNameSource = DisplayNameSource.RULE;
+
     @Column(name = "original_description", nullable = false, length = 255)
     private String originalDescription;
 
@@ -127,6 +131,7 @@ public class BankTransaction {
     public LocalDateTime getTransactionAt() { return transactionAt; }
     public String getDescription() { return description; }
     public String getDisplayName() { return displayName; }
+    public DisplayNameSource getDisplayNameSource() { return displayNameSource; }
     public String getOriginalDescription() { return originalDescription; }
     public String getBankParentCategory() { return bankParentCategory; }
     public String getBankCategory() { return bankCategory; }
@@ -148,8 +153,29 @@ public class BankTransaction {
         this.recurring = recurring;
     }
 
-    public void updateDisplayName(String displayName) {
-        this.displayName = displayName;
+    public boolean updateDisplayName(String displayName) {
+        return updateDisplayName(displayName, DisplayNameSource.RULE);
+    }
+
+    public boolean updateDisplayName(String displayName, DisplayNameSource source) {
+        if (displayName == null || displayName.isBlank()) {
+            return false;
+        }
+        DisplayNameSource effectiveSource = source == null ? DisplayNameSource.RULE : source;
+        DisplayNameSource currentSource = this.displayNameSource == null ? DisplayNameSource.RULE : this.displayNameSource;
+        if (this.displayName != null && !this.displayName.isBlank() && !effectiveSource.canOverwrite(currentSource)) {
+            return false;
+        }
+        String trimmed = displayName.trim();
+        if (trimmed.length() > 120) {
+            trimmed = trimmed.substring(0, 120).trim();
+        }
+        if (trimmed.equals(this.displayName) && effectiveSource == currentSource) {
+            return false;
+        }
+        this.displayName = trimmed;
+        this.displayNameSource = effectiveSource;
+        return true;
     }
 
     public void reconcileSettled(

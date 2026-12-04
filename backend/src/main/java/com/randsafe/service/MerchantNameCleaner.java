@@ -114,9 +114,20 @@ public final class MerchantNameCleaner {
 
     private static final Pattern PENDING_PREFIX = Pattern.compile("^\\(Pending\\)\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern CARD_SUFFIX = Pattern.compile("\\s*\\(Card\\s+\\d+\\)\\s*$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern POS_PREFIX = Pattern.compile("^(POS\\s+Purchase|Card\\s+Purchase|Online\\s+Purchase|International\\s+Online\\s+Purchase)[:\\s-]+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern COUNTRY_TAIL = Pattern.compile("\\s+(ZA|NL|US|GB|IE|LU|SG|DE)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern POS_PREFIX = Pattern.compile(
+            "^(POS\\s+Purchase|Card\\s+Purchase|Online\\s+Purchase|International\\s+Online\\s+Purchase|EFT\\s+Purchase|Debit\\s+Card\\s+Purchase)[:\\s-]+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SA_GATEWAY_PREFIX = Pattern.compile(
+            "^(YOCO|IKHOKHA|PAYFAST|SNAPSCAN|ZAPPER|OZOW|PEACH|SUMUP|PAYSTACK|WIGROUP|PAYGATE|NETCASH|FNB\\s+SPEEDPOINT)\\s*[\\*:/-]+\\s*",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRADING_AS_PREFIX = Pattern.compile("^.+?\\bT/A\\b\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LEGAL_SUFFIX = Pattern.compile(
+            "\\s*(?:\\(PTY\\)\\s*LTD\\.?|PTY\\s*\\(?LTD\\)?\\.?|\\(PTY\\)|\\bCC\\b|\\bLIMITED\\b|\\bINC\\.?|\\bLLC\\b|\\bSA\\s*\\(PTY\\)).*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern STORE_HASH = Pattern.compile("\\s+#\\d+\\b");
+    private static final Pattern COUNTRY_TAIL = Pattern.compile("\\s+(ZA|ZAF|NL|US|GB|IE|LU|SG|DE)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern LONG_DIGITS = Pattern.compile("\\b\\d{4,}\\b");
+    private static final Pattern CRYPTIC_TOKEN = Pattern.compile("(\\*|_|/|\\b\\d{3,}\\b|\\bPTY\\b|\\bLTD\\b|\\bPOS\\b|\\bEFT\\b)", Pattern.CASE_INSENSITIVE);
     private static final Pattern CITY_SUBURB_TAIL = Pattern.compile(
             "\\s+(JOHANNESBURG|PRETORIA|CAPE TOWN|BRAAMFONTEIN|SANDTON|HATFIELD|MENLYN|CENTURION|DURBAN|STELLENBOSCH|POLOKWANE|MIDRAND|ROSEBANK|SOWETO|RANDBURG|FOURWAYS|BELLVILLE|RONDEBOSCH|BROOKLYN|ARCADIA|SUNNYSIDE|PARKTOWN|LOS GATOS|AMSTERDAM|DUBLIN)$",
             Pattern.CASE_INSENSITIVE);
@@ -197,17 +208,59 @@ public final class MerchantNameCleaner {
             }
         }
 
-        // 5. General cleanup for non-chain merchants (only shorten when genuinely verbose/noisy)
+        // 5. General cleanup for non-chain merchants (strip SA payment gateways, legal noise, store codes)
         String cleaned = POS_PREFIX.matcher(stripped).replaceFirst("");
+        cleaned = SA_GATEWAY_PREFIX.matcher(cleaned).replaceFirst("");
+        if (cleaned.toUpperCase(Locale.ROOT).contains(" T/A ")) {
+            String afterTa = TRADING_AS_PREFIX.matcher(cleaned).replaceFirst("").trim();
+            if (afterTa.length() >= 3) {
+                cleaned = afterTa;
+            }
+        }
+        cleaned = LEGAL_SUFFIX.matcher(cleaned).replaceFirst("");
+        cleaned = STORE_HASH.matcher(cleaned).replaceAll("");
         cleaned = COUNTRY_TAIL.matcher(cleaned).replaceFirst("");
         cleaned = LONG_DIGITS.matcher(cleaned).replaceAll("");
         cleaned = cleaned.replaceAll("\\s+", " ").trim();
 
-        if (cleaned.length() > 24) {
+        if (cleaned.length() > 22) {
             cleaned = CITY_SUBURB_TAIL.matcher(cleaned).replaceFirst("").trim();
         }
         cleaned = normalizeCasingIfShouty(cleaned);
         return cleaned.isEmpty() ? truncateClean(stripped, 32) : truncateClean(cleaned, 36);
+    }
+
+    /**
+     * Returns true when a rule-cleaned name is still overly long or contains cryptic gateway/bank tokens
+     * that benefit from Gemini AI shortening (without touching already-clean short brand names).
+     */
+    public static boolean needsAiNamingCleanup(String cleanedName, String rawDescription) {
+        if (cleanedName == null || cleanedName.isBlank()) {
+            return rawDescription != null && rawDescription.trim().length() > 20;
+        }
+        String trimmed = cleanedName.trim();
+        // Skip already-canonical chain names and clean short labels
+        for (ChainRule rule : KNOWN_CHAINS) {
+            if (rule.canonicalName().equalsIgnoreCase(trimmed)) {
+                return false;
+            }
+        }
+        if (trimmed.startsWith("Insf. Funds Fee")
+                || trimmed.equals("Monthly Account Fee")
+                || trimmed.equals("Notification Fee")
+                || trimmed.equals("Live Better Round-Up")
+                || trimmed.equals("From My Savings")
+                || trimmed.equals("To My Savings")) {
+            return false;
+        }
+        if (trimmed.length() > 20) {
+            return true;
+        }
+        if (CRYPTIC_TOKEN.matcher(trimmed).find()) {
+            return true;
+        }
+        String[] words = trimmed.split("\\s+");
+        return words.length >= 4;
     }
 
     private static String cleanChainOnly(String text) {

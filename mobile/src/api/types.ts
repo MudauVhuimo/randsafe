@@ -113,6 +113,7 @@ export interface RecategoriseRequest {
   categoryId: number;
   createRule: boolean;
   rulePattern?: string | null;
+  displayName?: string | null;
 }
 
 export interface ReapplyRulesResponse {
