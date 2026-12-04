@@ -10,11 +10,11 @@ import { useTheme } from '@/src/theme/useTheme';
 export default function TabLayout() {
   const theme = useTheme();
 
-  // Authentic iOS 26 floating Liquid Glass UITabBarController via Expo Router NativeTabs
+  // Authentic iOS 26 floating Liquid Glass tab bar — crisp pure white inside Dark Liquid Glass
   if (Platform.OS === 'ios') {
     return (
       <NativeTabs
-        tintColor={theme.tint}
+        tintColor={theme.isDark ? '#FFFFFF' : '#1C1C1E'}
         minimizeBehavior="onScrollDown">
         <NativeTabs.Trigger name="index">
           <NativeTabs.Trigger.Icon
@@ -57,7 +57,7 @@ export default function TabLayout() {
       }}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: theme.tint,
+        tabBarActiveTintColor: theme.isDark ? '#FFFFFF' : theme.tint,
         tabBarInactiveTintColor: theme.tertiaryLabel,
         tabBarLabelStyle: {
           fontSize: 11,

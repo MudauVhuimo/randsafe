@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -44,14 +43,26 @@ import {
   HairlineSeparator,
   hapticSelection,
   hapticSuccess,
-  IconBadge,
   PrimaryButton,
   SectionFooter,
   SectionHeader,
   SegmentedControl,
   SheetHeader,
 } from '@/src/components/AppleUI';
-import { AppearanceControls } from '@/src/components/AppearanceSheet';
+import {
+  BellIcon,
+  CalendarIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MinusIcon,
+  OnPaceGlyph,
+  OverAlertGlyph,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+  UploadArrowIcon,
+} from '@/src/components/RandsafeIcons';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import { formatCycleLabel, formatZar, shiftCycleKey } from '@/src/utils/format';
@@ -331,7 +342,7 @@ export default function PlanScreen() {
       bumpDataVersion();
       setNotice({
         ok: true,
-        text: `Checked ${res.evaluatedTransactions} unlocked transactions, updated ${res.updatedTransactions}.`,
+        text: `Checked ${res.evaluatedTransactions} transactions, updated ${res.updatedTransactions}.`,
       });
     } catch (err) {
       setNotice({
@@ -427,23 +438,11 @@ export default function PlanScreen() {
 
         {notice && (
           <GroupedCard style={styles.noticeRow}>
-            <SymbolView
-              name={
-                notice.ok
-                  ? {
-                      ios: 'checkmark.circle.fill',
-                      android: 'check_circle',
-                      web: 'check_circle',
-                    }
-                  : {
-                      ios: 'exclamationmark.triangle.fill',
-                      android: 'warning',
-                      web: 'warning',
-                    }
-              }
-              tintColor={notice.ok ? theme.positive : theme.destructive}
-              size={18}
-            />
+            {notice.ok ? (
+              <OnPaceGlyph size={17} color={theme.tint} />
+            ) : (
+              <OverAlertGlyph size={17} color={theme.destructive} />
+            )}
             <Text
               style={[
                 styles.footnote,
@@ -480,11 +479,7 @@ export default function PlanScreen() {
                       setCycleStartDay((d) => Math.max(1, d - 1));
                     }}
                     style={styles.stepperBtn}>
-                    <SymbolView
-                      name={{ ios: 'minus', android: 'remove', web: 'remove' }}
-                      tintColor={theme.label}
-                      size={14}
-                    />
+                    <MinusIcon size={14} color={theme.label} />
                   </Pressable>
                   <View
                     style={[
@@ -498,11 +493,7 @@ export default function PlanScreen() {
                       setCycleStartDay((d) => Math.min(28, d + 1));
                     }}
                     style={styles.stepperBtn}>
-                    <SymbolView
-                      name={{ ios: 'plus', android: 'add', web: 'add' }}
-                      tintColor={theme.label}
-                      size={14}
-                    />
+                    <PlusIcon size={14} color={theme.label} />
                   </Pressable>
                 </View>
               </View>
@@ -577,41 +568,29 @@ export default function PlanScreen() {
                         </Text>
                       </View>
                       {selected && (
-                        <SymbolView
-                          name={{
-                            ios: 'checkmark',
-                            android: 'check',
-                            web: 'check',
-                          }}
-                          tintColor={theme.tint}
-                          size={16}
-                        />
+                        <CheckIcon size={16} color={theme.tint} />
                       )}
                     </Pressable>
                   </React.Fragment>
                 );
               })}
             </GroupedCard>
-            <SectionFooter text="Auto-calculated from your allowance minus rolling essential spending so savings goals stay realistic and non-cheatable." />
+            <SectionFooter text="Auto-calculated from your base allowance minus rolling essential spending so savings goals stay realistic." />
 
-            <PrimaryButton
-              label="Save plan"
-              onPress={handleSavePlan}
-              loading={savingPlan}
-            />
+            <View style={{ marginTop: 6 }}>
+              <PrimaryButton
+                label="Save plan"
+                onPress={handleSavePlan}
+                loading={savingPlan}
+              />
+            </View>
 
             <SectionHeader title="Reminders" compact />
             <GroupedCard>
               <View style={styles.settingsRow}>
-                <IconBadge
-                  name={{
-                    ios: 'bell.fill',
-                    android: 'notifications',
-                    web: 'notifications',
-                  }}
-                  color={theme.tint}
-                  backgroundColor={theme.tintSoft}
-                />
+                <View style={styles.iconSlot}>
+                  <BellIcon size={19} color={theme.tint} />
+                </View>
                 <View style={styles.flexOne}>
                   <Text style={[styles.rowTitle, { color: theme.label }]}>
                     Sunday CSV check-in
@@ -633,18 +612,12 @@ export default function PlanScreen() {
                 />
               </View>
 
-              <HairlineSeparator insetLeft={60} />
+              <HairlineSeparator insetLeft={48} />
 
               <View style={styles.settingsRow}>
-                <IconBadge
-                  name={{
-                    ios: 'calendar',
-                    android: 'schedule',
-                    web: 'schedule',
-                  }}
-                  color={theme.blue}
-                  backgroundColor={theme.blueSoft}
-                />
+                <View style={styles.iconSlot}>
+                  <CalendarIcon size={19} color={theme.secondaryLabel} />
+                </View>
                 <View style={styles.flexOne}>
                   <Text style={[styles.rowTitle, { color: theme.label }]}>
                     Payday split reminder
@@ -683,15 +656,7 @@ export default function PlanScreen() {
                       setEnvCycleKey((k) => (k ? shiftCycleKey(k, -1) : k));
                     }}
                     hitSlop={10}>
-                    <SymbolView
-                      name={{
-                        ios: 'chevron.left',
-                        android: 'chevron_left',
-                        web: 'chevron_left',
-                      }}
-                      tintColor={theme.tint}
-                      size={14}
-                    />
+                    <ChevronLeftIcon size={13} color={theme.tint} />
                   </Pressable>
                   <Text style={[styles.footnote, { color: theme.label }]}>
                     {envCycleKey ? formatCycleLabel(envCycleKey) : '...'}
@@ -702,15 +667,7 @@ export default function PlanScreen() {
                       setEnvCycleKey((k) => (k ? shiftCycleKey(k, 1) : k));
                     }}
                     hitSlop={10}>
-                    <SymbolView
-                      name={{
-                        ios: 'chevron.right',
-                        android: 'chevron_right',
-                        web: 'chevron_right',
-                      }}
-                      tintColor={theme.tint}
-                      size={14}
-                    />
+                    <ChevronRightIcon size={13} color={theme.tint} />
                   </Pressable>
                 </View>
               }
@@ -730,7 +687,7 @@ export default function PlanScreen() {
               ) : (
                 envelopes.map((env, idx) => (
                   <React.Fragment key={env.id}>
-                    {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                    {idx > 0 && <HairlineSeparator insetLeft={34} />}
                     <Pressable
                       onPress={() => openEditCap(env)}
                       style={styles.settingsRow}>
@@ -757,15 +714,7 @@ export default function PlanScreen() {
                       <Pressable
                         onPress={() => handleDeleteCap(env.id)}
                         hitSlop={10}>
-                        <SymbolView
-                          name={{
-                            ios: 'trash',
-                            android: 'delete',
-                            web: 'delete',
-                          }}
-                          tintColor={theme.destructive}
-                          size={16}
-                        />
+                        <TrashIcon size={16} color={theme.destructive} />
                       </Pressable>
                     </Pressable>
                   </React.Fragment>
@@ -778,11 +727,7 @@ export default function PlanScreen() {
                   setCapSheetOpen(true);
                 }}
                 style={styles.actionLinkRow}>
-                <SymbolView
-                  name={{ ios: 'plus', android: 'add', web: 'add' }}
-                  tintColor={theme.tint}
-                  size={16}
-                />
+                <PlusIcon size={16} color={theme.tint} />
                 <Text style={[styles.actionLinkText, { color: theme.tint }]}>
                   Add spending cap
                 </Text>
@@ -803,15 +748,7 @@ export default function PlanScreen() {
                 {aiOrganising ? (
                   <ActivityIndicator size="small" color={theme.tint} />
                 ) : (
-                  <SymbolView
-                    name={{
-                      ios: 'sparkles',
-                      android: 'auto_awesome',
-                      web: 'auto_awesome',
-                    }}
-                    tintColor={theme.tint}
-                    size={16}
-                  />
+                  <RefreshIcon size={16} color={theme.tint} />
                 )}
                 <Text style={[styles.actionLinkText, { color: theme.tint }]}>
                   Re-analyse &amp; clean all transactions
@@ -824,12 +761,8 @@ export default function PlanScreen() {
                   setRuleSheetOpen(true);
                 }}
                 style={styles.actionLinkRow}>
-                <SymbolView
-                  name={{ ios: 'plus', android: 'add', web: 'add' }}
-                  tintColor={theme.blue}
-                  size={16}
-                />
-                <Text style={[styles.actionLinkText, { color: theme.blue }]}>
+                <PlusIcon size={16} color={theme.label} />
+                <Text style={[styles.actionLinkText, { color: theme.label }]}>
                   Add merchant rule
                 </Text>
               </Pressable>
@@ -841,22 +774,14 @@ export default function PlanScreen() {
                 {reapplying ? (
                   <ActivityIndicator size="small" color={theme.tint} />
                 ) : (
-                  <SymbolView
-                    name={{
-                      ios: 'arrow.clockwise',
-                      android: 'refresh',
-                      web: 'refresh',
-                    }}
-                    tintColor={theme.secondaryLabel}
-                    size={16}
-                  />
+                  <RefreshIcon size={16} color={theme.secondaryLabel} />
                 )}
                 <Text
                   style={[
                     styles.actionLinkText,
                     { color: theme.secondaryLabel },
                   ]}>
-                  Re-apply rules to unlocked transactions
+                  Re-apply rules to transactions
                 </Text>
               </Pressable>
             </GroupedCard>
@@ -884,15 +809,7 @@ export default function PlanScreen() {
                     <Pressable
                       onPress={() => handleDeleteRule(r.id)}
                       hitSlop={10}>
-                      <SymbolView
-                        name={{
-                          ios: 'trash',
-                          android: 'delete',
-                          web: 'delete',
-                        }}
-                        tintColor={theme.destructive}
-                        size={16}
-                      />
+                      <TrashIcon size={16} color={theme.destructive} />
                     </Pressable>
                   </View>
                 </React.Fragment>
@@ -901,11 +818,9 @@ export default function PlanScreen() {
           </>
         )}
 
-        {/* SYSTEM TAB */}
+        {/* SYSTEM TAB — Clean, zero theme switcher fluff */}
         {section === 'SYSTEM' && (
           <>
-            <AppearanceControls />
-
             <SectionHeader title="Statements" compact />
             <GroupedCard>
               <Pressable
@@ -914,15 +829,9 @@ export default function PlanScreen() {
                   router.push('/import');
                 }}
                 style={styles.settingsRow}>
-                <IconBadge
-                  name={{
-                    ios: 'doc.badge.arrow.up',
-                    android: 'cloud_upload',
-                    web: 'cloud_upload',
-                  }}
-                  color={theme.tint}
-                  backgroundColor={theme.tintSoft}
-                />
+                <View style={styles.iconSlot}>
+                  <UploadArrowIcon size={18} color={theme.tint} />
+                </View>
                 <View style={styles.flexOne}>
                   <Text style={[styles.rowTitle, { color: theme.label }]}>
                     Import Capitec CSV
@@ -932,15 +841,7 @@ export default function PlanScreen() {
                     Sync new transactions and view import history
                   </Text>
                 </View>
-                <SymbolView
-                  name={{
-                    ios: 'chevron.right',
-                    android: 'chevron_right',
-                    web: 'chevron_right',
-                  }}
-                  tintColor={theme.tertiaryLabel}
-                  size={12}
-                />
+                <ChevronRightIcon size={12} color={theme.tertiaryLabel} />
               </Pressable>
             </GroupedCard>
 
@@ -1014,11 +915,13 @@ export default function PlanScreen() {
               </View>
             </GroupedCard>
 
-            <PrimaryButton
-              label="Save and test connection"
-              onPress={handleSaveServer}
-              loading={testingServer}
-            />
+            <View style={{ marginTop: 6 }}>
+              <PrimaryButton
+                label="Save and test connection"
+                onPress={handleSaveServer}
+                loading={testingServer}
+              />
+            </View>
 
             {health && (
               <Text style={[styles.caption, { color: theme.secondaryLabel }]}>
@@ -1029,7 +932,7 @@ export default function PlanScreen() {
         )}
       </ScrollView>
 
-      {/* Cap Native PageSheet */}
+      {/* Cap Sheet */}
       <Modal
         visible={capSheetOpen}
         animationType="slide"
@@ -1118,7 +1021,7 @@ export default function PlanScreen() {
                   const selected = envCategoryId === cat.id;
                   return (
                     <React.Fragment key={cat.id}>
-                      {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                      {idx > 0 && <HairlineSeparator insetLeft={34} />}
                       <Pressable
                         onPress={() => {
                           hapticSelection();
@@ -1140,15 +1043,7 @@ export default function PlanScreen() {
                           {cat.name}
                         </Text>
                         {selected && (
-                          <SymbolView
-                            name={{
-                              ios: 'checkmark',
-                              android: 'check',
-                              web: 'check',
-                            }}
-                            tintColor={theme.tint}
-                            size={16}
-                          />
+                          <CheckIcon size={16} color={theme.tint} />
                         )}
                       </Pressable>
                     </React.Fragment>
@@ -1159,7 +1054,7 @@ export default function PlanScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Rule Native PageSheet */}
+      {/* Rule Sheet */}
       <Modal
         visible={ruleSheetOpen}
         animationType="slide"
@@ -1234,7 +1129,7 @@ export default function PlanScreen() {
                 const selected = ruleCatId === cat.id;
                 return (
                   <React.Fragment key={cat.id}>
-                    {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                    {idx > 0 && <HairlineSeparator insetLeft={34} />}
                     <Pressable
                       onPress={() => {
                         hapticSelection();
@@ -1253,15 +1148,7 @@ export default function PlanScreen() {
                         {cat.name}
                       </Text>
                       {selected && (
-                        <SymbolView
-                          name={{
-                            ios: 'checkmark',
-                            android: 'check',
-                            web: 'check',
-                          }}
-                          tintColor={theme.tint}
-                          size={16}
-                        />
+                        <CheckIcon size={16} color={theme.tint} />
                       )}
                     </Pressable>
                   </React.Fragment>
@@ -1281,14 +1168,14 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 116,
     gap: 10,
   },
   largeTitle: {
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
   },
   noticeRow: {
     flexDirection: 'row',
@@ -1301,12 +1188,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 13,
     minHeight: 54,
     gap: 12,
   },
+  iconSlot: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '400',
     letterSpacing: -0.2,
   },
@@ -1346,19 +1238,19 @@ const styles = StyleSheet.create({
     padding: 18,
   },
   dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   actionLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     minHeight: 50,
-    gap: 10,
+    gap: 12,
   },
   actionLinkText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
   },
   formField: {

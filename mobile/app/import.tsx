@@ -1,6 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   RefreshControl,
@@ -17,12 +16,16 @@ import {
   GroupedCard,
   HairlineSeparator,
   hapticSuccess,
-  IconBadge,
   PrimaryButton,
   RandsafeLogo,
   SectionHeader,
   SheetHeader,
 } from '@/src/components/AppleUI';
+import {
+  DocIcon,
+  OnPaceGlyph,
+  OverAlertGlyph,
+} from '@/src/components/RandsafeIcons';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import { formatDateTime, formatZar } from '@/src/utils/format';
@@ -134,13 +137,14 @@ export default function ImportModalScreen() {
           </Text>
           <Text style={[styles.bodyText, { color: theme.secondaryLabel }]}>
             Export your Capitec CSV to Files and select it here. Randsafe
-            automatically separates your allowance from friend transfers, tags
-            active digital subscriptions, and organises categories in the
-            background.
+            automatically separates your allowance from friend transfers, cleans
+            merchant names, and tags active digital subscriptions.
           </Text>
           <View style={styles.btnWrap}>
             <PrimaryButton
-              label={uploading ? 'Importing & organising…' : 'Choose Capitec CSV'}
+              label={
+                uploading ? 'Importing & organising…' : 'Choose Capitec CSV'
+              }
               onPress={handlePickAndUpload}
               loading={uploading}
             />
@@ -149,16 +153,7 @@ export default function ImportModalScreen() {
 
         {error && (
           <GroupedCard style={styles.errorRow}>
-            <IconBadge
-              name={{
-                ios: 'exclamationmark.triangle.fill',
-                android: 'warning',
-                web: 'warning',
-              }}
-              color={theme.destructive}
-              backgroundColor={theme.destructiveSoft}
-              round
-            />
+            <OverAlertGlyph size={19} color={theme.destructive} />
             <View style={styles.flexOne}>
               <Text style={[styles.rowTitle, { color: theme.destructive }]}>
                 Import failed
@@ -170,7 +165,6 @@ export default function ImportModalScreen() {
           </GroupedCard>
         )}
 
-        {/* Instant Available Balance + Auto-Organised Summary */}
         {lastResult && (
           <>
             <SectionHeader title="Calculated balance" compact />
@@ -202,18 +196,15 @@ export default function ImportModalScreen() {
               </View>
               <HairlineSeparator insetLeft={16} />
               <View style={styles.autoCleanBanner}>
-                <SymbolView
-                  name={{
-                    ios: 'checkmark.circle.fill',
-                    android: 'check_circle',
-                    web: 'check_circle',
-                  }}
-                  tintColor={theme.positive}
-                  size={16}
-                />
-                <Text style={[styles.footnote, styles.flexOne, { color: theme.label }]}>
-                  Auto-cleaned: allowance, P2P transfers &amp; active
-                  subscriptions organised automatically.
+                <OnPaceGlyph size={16} color={theme.tint} />
+                <Text
+                  style={[
+                    styles.footnote,
+                    styles.flexOne,
+                    { color: theme.label },
+                  ]}>
+                  Auto-cleaned: allowance, P2P transfers, clean names &amp;
+                  active subscriptions organised.
                 </Text>
               </View>
               <HairlineSeparator insetLeft={16} />
@@ -226,7 +217,7 @@ export default function ImportModalScreen() {
               <SummaryRow
                 label="Pending settled"
                 value={String(lastResult.reconciledPendingRows)}
-                valueColor={theme.blue}
+                valueColor={theme.label}
               />
               <HairlineSeparator insetLeft={16} />
               <SummaryRow
@@ -256,17 +247,11 @@ export default function ImportModalScreen() {
           ) : (
             history.map((item, idx) => (
               <React.Fragment key={item.batchId}>
-                {idx > 0 && <HairlineSeparator insetLeft={60} />}
+                {idx > 0 && <HairlineSeparator insetLeft={48} />}
                 <View style={styles.historyRow}>
-                  <IconBadge
-                    name={{
-                      ios: 'doc.text',
-                      android: 'upload_file',
-                      web: 'upload_file',
-                    }}
-                    color={theme.secondaryLabel}
-                    backgroundColor={theme.surfaceSecondary}
-                  />
+                  <View style={styles.iconSlot}>
+                    <DocIcon size={18} color={theme.secondaryLabel} />
+                  </View>
                   <View style={styles.flexOne}>
                     <View style={styles.historyTop}>
                       <Text
@@ -398,9 +383,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 60,
-    gap: 12,
+    paddingVertical: 13,
+    minHeight: 58,
+    gap: 14,
+  },
+  iconSlot: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   historyTop: {
     flexDirection: 'row',
@@ -409,7 +399,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rowTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
     letterSpacing: -0.2,
     flex: 1,

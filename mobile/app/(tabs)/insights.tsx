@@ -1,4 +1,3 @@
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,7 +10,7 @@ import {
 } from 'react-native';
 import Animated, {
   Easing,
-  FadeInDown,
+  FadeIn,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -29,12 +28,20 @@ import {
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
-  IconBadge,
   LiquidGlassSurface,
   SectionFooter,
   SectionHeader,
   SegmentedControl,
 } from '@/src/components/AppleUI';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CoinsIcon,
+  MinusIcon,
+  OverAlertGlyph,
+  PlusIcon,
+  SubscriptionArcIcon,
+} from '@/src/components/RandsafeIcons';
 import {
   type DrilldownQuery,
   TransactionsDrilldownSheet,
@@ -144,6 +151,8 @@ export default function InsightsScreen() {
       null
     : null;
 
+  const concreteExamples = data?.stingReport.concreteExamples ?? [];
+
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
@@ -158,7 +167,7 @@ export default function InsightsScreen() {
             tintColor={theme.tint}
           />
         }>
-        {/* Header + Month-by-Month Cycle Switcher */}
+        {/* Header + Pure White Liquid Glass Month Switcher */}
         <View style={styles.headerRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Insights
@@ -172,15 +181,7 @@ export default function InsightsScreen() {
                 }}
                 hitSlop={10}
                 style={styles.cycleIconBtn}>
-                <SymbolView
-                  name={{
-                    ios: 'chevron.left',
-                    android: 'chevron_left',
-                    web: 'chevron_left',
-                  }}
-                  tintColor={theme.tint}
-                  size={13}
-                />
+                <ChevronLeftIcon size={12} color={theme.glassContent} />
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -189,7 +190,8 @@ export default function InsightsScreen() {
                     setSelectedCycle(undefined);
                   }
                 }}>
-                <Text style={[styles.cycleLabel, { color: theme.label }]}>
+                <Text
+                  style={[styles.cycleLabel, { color: theme.glassContent }]}>
                   {formatCycleLabel(data.cycleKey)}
                 </Text>
               </Pressable>
@@ -200,15 +202,7 @@ export default function InsightsScreen() {
                 }}
                 hitSlop={10}
                 style={styles.cycleIconBtn}>
-                <SymbolView
-                  name={{
-                    ios: 'chevron.right',
-                    android: 'chevron_right',
-                    web: 'chevron_right',
-                  }}
-                  tintColor={theme.tint}
-                  size={13}
-                />
+                <ChevronRightIcon size={12} color={theme.glassContent} />
               </Pressable>
             </LiquidGlassSurface>
           )}
@@ -239,8 +233,8 @@ export default function InsightsScreen() {
 
         {data && (
           <>
-            {/* 1. FIXED VS FLEXIBLE MONTHLY CATEGORY AVERAGES (Core Budgeting Tool!) */}
-            <Animated.View entering={FadeInDown.duration(300)}>
+            {/* 1. FIXED VS FLEXIBLE MONTHLY AVERAGES */}
+            <Animated.View entering={FadeIn.duration(260)}>
               <GroupedCard style={styles.avgSummaryCard}>
                 <View style={styles.rowBetween}>
                   <Text
@@ -265,7 +259,7 @@ export default function InsightsScreen() {
                   ]}>
                   {formatZar(totalMonthlyAvgCents, { wholeRands: true })}
                   <Text
-                    style={[styles.heroUnit, { color: theme.tertiaryLabel }]}>
+                    style={[styles.heroUnit, { color: theme.secondaryLabel }]}>
                     {' '}
                     /mo
                   </Text>
@@ -277,7 +271,7 @@ export default function InsightsScreen() {
                       styles.splitSeg,
                       {
                         flex: Math.max(1, data.avgMonthlyEssentialCents),
-                        backgroundColor: theme.blue,
+                        backgroundColor: theme.tint,
                       },
                     ]}
                   />
@@ -295,7 +289,7 @@ export default function InsightsScreen() {
                 <View style={styles.rowBetween}>
                   <View style={styles.legendItem}>
                     <View
-                      style={[styles.dot, { backgroundColor: theme.blue }]}
+                      style={[styles.dot, { backgroundColor: theme.tint }]}
                     />
                     <Text
                       style={[
@@ -303,7 +297,10 @@ export default function InsightsScreen() {
                         styles.tabular,
                         { color: theme.label },
                       ]}>
-                      Fixed {formatZar(data.avgMonthlyEssentialCents, { wholeRands: true })}{' '}
+                      Fixed{' '}
+                      {formatZar(data.avgMonthlyEssentialCents, {
+                        wholeRands: true,
+                      })}{' '}
                       ({fixedSharePct}%)
                     </Text>
                   </View>
@@ -320,7 +317,10 @@ export default function InsightsScreen() {
                         styles.tabular,
                         { color: theme.label },
                       ]}>
-                      Flexible {formatZar(data.avgMonthlyDiscretionaryCents, { wholeRands: true })}{' '}
+                      Flexible{' '}
+                      {formatZar(data.avgMonthlyDiscretionaryCents, {
+                        wholeRands: true,
+                      })}{' '}
                       ({flexSharePct}%)
                     </Text>
                   </View>
@@ -328,7 +328,7 @@ export default function InsightsScreen() {
               </GroupedCard>
             </Animated.View>
 
-            {/* Fixed Essentials Averages — Tap any row to see exact transactions */}
+            {/* Fixed Essentials Averages */}
             {fixedAverages.length > 0 && (
               <>
                 <SectionHeader
@@ -338,7 +338,7 @@ export default function InsightsScreen() {
                       style={[
                         styles.footnote,
                         styles.tabular,
-                        { color: theme.blue, fontWeight: '600' },
+                        { color: theme.tint, fontWeight: '600' },
                       ]}>
                       {formatZar(data.avgMonthlyEssentialCents, {
                         wholeRands: true,
@@ -372,7 +372,7 @@ export default function InsightsScreen() {
               </>
             )}
 
-            {/* Flexible / Discretionary Averages — Where you can cut */}
+            {/* Flexible Averages */}
             {flexibleAverages.length > 0 && (
               <>
                 <SectionHeader
@@ -413,11 +413,11 @@ export default function InsightsScreen() {
                     </React.Fragment>
                   ))}
                 </GroupedCard>
-                <SectionFooter text="Tap any category to inspect its exact transactions and reclassify mistakes." />
+                <SectionFooter text="Tap any category to inspect its exact transactions." />
               </>
             )}
 
-            {/* 2. INTERACTIVE APPLE HEALTH MONTHLY TRENDS CHART */}
+            {/* 2. MONTHLY TRENDS CHART */}
             <SectionHeader title="Monthly trends" />
             <GroupedCard style={styles.chartCard}>
               {focusedTrend && (
@@ -436,13 +436,13 @@ export default function InsightsScreen() {
                         styles.tabular,
                         { color: theme.secondaryLabel },
                       ]}>
-                      Income{' '}
+                      Funds{' '}
                       {formatZar(focusedTrend.incomeCents, { wholeRands: true })}
                     </Text>
                   </View>
                   <View style={styles.inspectorRow}>
                     <InspectorChip
-                      color={theme.blue}
+                      color={theme.tint}
                       label="Fixed"
                       value={formatZar(focusedTrend.essentialCents, {
                         wholeRands: true,
@@ -467,7 +467,6 @@ export default function InsightsScreen() {
                 </View>
               )}
 
-              {/* Chart with Y-axis hairline guides */}
               <View style={styles.chartFrame}>
                 <View style={styles.yGuides} pointerEvents="none">
                   <GuideLine
@@ -519,7 +518,7 @@ export default function InsightsScreen() {
                         <View style={styles.barsArea}>
                           <AnimatedTrendBar
                             height={Math.max(3, essH)}
-                            color={theme.blue}
+                            color={theme.tint}
                           />
                           <AnimatedTrendBar
                             height={Math.max(3, wantH)}
@@ -549,7 +548,7 @@ export default function InsightsScreen() {
               </View>
             </GroupedCard>
 
-            {/* 3. MISSED SAVINGS & VISUAL WHAT-IF SIMULATOR */}
+            {/* 3. SAVINGS OPPORTUNITY — Concrete Real-Data Examples + Cut Wants Simulator */}
             <SectionHeader title="Savings opportunity" />
             <GroupedCard>
               <View style={styles.heroBlock}>
@@ -578,8 +577,65 @@ export default function InsightsScreen() {
                 </Text>
               </View>
 
+              {/* Real Concrete Examples from User's Own Data */}
+              {concreteExamples.length > 0 && (
+                <>
+                  <HairlineSeparator insetLeft={0} />
+                  <View style={styles.examplesSection}>
+                    <Text
+                      style={[
+                        styles.caption,
+                        { color: theme.secondaryLabel, fontWeight: '600' },
+                      ]}>
+                      Real-life trade-offs from your data
+                    </Text>
+                    {concreteExamples.map((ex, idx) => (
+                      <React.Fragment key={ex.title}>
+                        {idx > 0 && <HairlineSeparator insetLeft={0} />}
+                        <View style={styles.exampleRow}>
+                          <View style={styles.flexOne}>
+                            <Text
+                              style={[styles.rowTitle, { color: theme.label }]}>
+                              {ex.title}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.caption,
+                                { color: theme.secondaryLabel },
+                              ]}>
+                              {ex.detail}
+                            </Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end' }}>
+                            <Text
+                              style={[
+                                styles.rowValue,
+                                styles.tabular,
+                                { color: theme.tint },
+                              ]}>
+                              +{formatZar(ex.monthlySavingsCents, { wholeRands: true })}
+                              /mo
+                            </Text>
+                            <Text
+                              style={[
+                                styles.caption,
+                                styles.tabular,
+                                { color: theme.tertiaryLabel },
+                              ]}>
+                              {formatZar(ex.annualSavingsCents, { wholeRands: true })}
+                              /yr
+                            </Text>
+                          </View>
+                        </View>
+                      </React.Fragment>
+                    ))}
+                  </View>
+                </>
+              )}
+
               <HairlineSeparator insetLeft={0} />
 
+              {/* Interactive Cut Wants By X% Simulator */}
               <View style={styles.whatIfBlock}>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.headline, { color: theme.label }]}>
@@ -596,11 +652,7 @@ export default function InsightsScreen() {
                         setCutPct((p) => Math.max(5, p - 5));
                       }}
                       style={styles.stepperBtn}>
-                      <SymbolView
-                        name={{ ios: 'minus', android: 'remove', web: 'remove' }}
-                        tintColor={theme.label}
-                        size={14}
-                      />
+                      <MinusIcon size={14} color={theme.label} />
                     </Pressable>
                     <View
                       style={[
@@ -614,11 +666,7 @@ export default function InsightsScreen() {
                         setCutPct((p) => Math.min(95, p + 5));
                       }}
                       style={styles.stepperBtn}>
-                      <SymbolView
-                        name={{ ios: 'plus', android: 'add', web: 'add' }}
-                        tintColor={theme.label}
-                        size={14}
-                      />
+                      <PlusIcon size={14} color={theme.label} />
                     </Pressable>
                   </View>
                 </View>
@@ -626,8 +674,8 @@ export default function InsightsScreen() {
                 <AnimatedProgressBar
                   percent={cutPct}
                   color={theme.tint}
-                  trackColor={theme.destructiveSoft}
-                  height={8}
+                  trackColor={theme.surfaceSecondary}
+                  height={4}
                 />
 
                 <View style={styles.presetRow}>
@@ -674,7 +722,7 @@ export default function InsightsScreen() {
                   <Text style={{ color: theme.tint, fontWeight: '700' }}>
                     {formatZar(whatIfPeriodSavedCents, { wholeRands: true })}
                   </Text>{' '}
-                  now ·{' '}
+                  over {period}M ·{' '}
                   <Text style={{ color: theme.tint, fontWeight: '700' }}>
                     {formatZar(whatIfAnnualizedSavedCents, { wholeRands: true })}
                     /year
@@ -683,17 +731,11 @@ export default function InsightsScreen() {
               </View>
             </GroupedCard>
 
-            {/* 4. CLICKABLE SPENDING LEAKS */}
+            {/* 4. SPENDING LEAKS — Unboxed Custom SVG Icons */}
             <SectionHeader title="Spending leaks" />
             <GroupedCard>
               <LeakRow
-                icon={{
-                  ios: 'creditcard',
-                  android: 'credit_card',
-                  web: 'credit_card',
-                }}
-                iconColor={theme.warning}
-                iconBg={theme.warningSoft}
+                icon={<CoinsIcon size={19} color={theme.warning} />}
                 title="Small swipes under R50"
                 subtitle={`${data.moneyLeaks.smallSwipesCount} purchases`}
                 value={formatZar(data.moneyLeaks.smallSwipesUnderR50TotalCents, {
@@ -712,15 +754,9 @@ export default function InsightsScreen() {
                   });
                 }}
               />
-              <HairlineSeparator insetLeft={60} />
+              <HairlineSeparator insetLeft={48} />
               <LeakRow
-                icon={{
-                  ios: 'exclamationmark.triangle.fill',
-                  android: 'warning',
-                  web: 'warning',
-                }}
-                iconColor={theme.destructive}
-                iconBg={theme.destructiveSoft}
+                icon={<OverAlertGlyph size={19} color={theme.destructive} />}
                 title="Avoidable bank fees"
                 subtitle="Insufficient funds and service fees"
                 value={formatZar(data.moneyLeaks.bankFeesTotalCents)}
@@ -733,13 +769,11 @@ export default function InsightsScreen() {
                   });
                 }}
               />
-              <HairlineSeparator insetLeft={60} />
+              <HairlineSeparator insetLeft={48} />
               <LeakRow
-                icon={{ ios: 'repeat', android: 'repeat', web: 'repeat' }}
-                iconColor={theme.tint}
-                iconBg={theme.tintSoft}
+                icon={<SubscriptionArcIcon size={19} color={theme.tint} />}
                 title="Digital subscriptions"
-                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/mo · Netflix, YouTube, Gemini, Uber One`}
+                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/mo`}
                 value={`${formatZar(data.moneyLeaks.recurringAnnualizedCents, { wholeRands: true })}/yr`}
                 onPress={() => {
                   hapticSelection();
@@ -752,7 +786,7 @@ export default function InsightsScreen() {
               />
             </GroupedCard>
 
-            {/* Clickable Top Wants Merchants */}
+            {/* 5. DEDUPLICATED TOP WANTS MERCHANTS */}
             {data.moneyLeaks.topImpulseMerchants.length > 0 && (
               <>
                 <SectionHeader title="Top wants merchants" />
@@ -775,7 +809,7 @@ export default function InsightsScreen() {
                               title: m.merchant,
                               subtitle: `${m.swipeCount} purchases totalling ${formatZar(m.totalSpentCents, { wholeRands: true })}`,
                               params: {
-                                search: m.merchant,
+                                search: m.searchKeyword || m.merchant,
                                 entryType: 'EXPENSE',
                                 sort: 'date_desc',
                               },
@@ -802,14 +836,9 @@ export default function InsightsScreen() {
                                   wholeRands: true,
                                 })}
                               </Text>
-                              <SymbolView
-                                name={{
-                                  ios: 'chevron.right',
-                                  android: 'chevron_right',
-                                  web: 'chevron_right',
-                                }}
-                                tintColor={theme.tertiaryLabel}
+                              <ChevronRightIcon
                                 size={11}
+                                color={theme.tertiaryLabel}
                               />
                             </View>
                           </View>
@@ -817,7 +846,7 @@ export default function InsightsScreen() {
                             percent={widthPct}
                             color={theme.destructive}
                             trackColor={theme.surfaceSecondary}
-                            height={5}
+                            height={4}
                           />
                           <Text
                             style={[
@@ -886,15 +915,7 @@ function CategoryAverageRow({
               /mo
             </Text>
           </Text>
-          <SymbolView
-            name={{
-              ios: 'chevron.right',
-              android: 'chevron_right',
-              web: 'chevron_right',
-            }}
-            tintColor={theme.tertiaryLabel}
-            size={11}
-          />
+          <ChevronRightIcon size={11} color={theme.tertiaryLabel} />
         </View>
       </View>
 
@@ -902,7 +923,7 @@ function CategoryAverageRow({
         percent={Math.max(4, item.percentOfAvgSpend)}
         color={item.category.colorHex}
         trackColor={theme.surfaceSecondary}
-        height={5}
+        height={4}
       />
 
       <View style={styles.rowBetween}>
@@ -976,7 +997,12 @@ function InspectorChip({
       <Text style={[styles.caption, { color: theme.secondaryLabel }]}>
         {label}
       </Text>
-      <Text style={[styles.caption, styles.tabular, { color: theme.label, fontWeight: '700' }]}>
+      <Text
+        style={[
+          styles.caption,
+          styles.tabular,
+          { color: theme.label, fontWeight: '700' },
+        ]}>
         {value}
       </Text>
     </View>
@@ -985,16 +1011,12 @@ function InspectorChip({
 
 function LeakRow({
   icon,
-  iconColor,
-  iconBg,
   title,
   subtitle,
   value,
   onPress,
 }: {
-  icon: React.ComponentProps<typeof SymbolView>['name'];
-  iconColor: string;
-  iconBg: string;
+  icon: React.ReactNode;
   title: string;
   subtitle: string;
   value: string;
@@ -1008,7 +1030,7 @@ function LeakRow({
         styles.leakRow,
         pressed && { backgroundColor: theme.surfaceTertiary },
       ]}>
-      <IconBadge name={icon} color={iconColor} backgroundColor={iconBg} />
+      <View style={styles.iconSlot}>{icon}</View>
       <View style={styles.flexOne}>
         <Text style={[styles.rowTitle, { color: theme.label }]}>{title}</Text>
         <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
@@ -1019,15 +1041,7 @@ function LeakRow({
         <Text style={[styles.rowValue, styles.tabular, { color: theme.label }]}>
           {value}
         </Text>
-        <SymbolView
-          name={{
-            ios: 'chevron.right',
-            android: 'chevron_right',
-            web: 'chevron_right',
-          }}
-          tintColor={theme.tertiaryLabel}
-          size={11}
-        />
+        <ChevronRightIcon size={11} color={theme.tertiaryLabel} />
       </View>
     </Pressable>
   );
@@ -1039,7 +1053,7 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 116,
     gap: 10,
   },
@@ -1050,9 +1064,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   largeTitle: {
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
   },
   cycleControl: {
     flexDirection: 'row',
@@ -1061,6 +1075,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     height: 34,
     gap: 4,
+    overflow: 'hidden',
   },
   cycleIconBtn: {
     width: 28,
@@ -1097,13 +1112,26 @@ const styles = StyleSheet.create({
   },
   splitBarTrack: {
     flexDirection: 'row',
-    height: 8,
+    height: 4,
     borderRadius: 999,
     overflow: 'hidden',
-    gap: 2,
+    gap: 3,
   },
   splitSeg: {
     height: '100%',
+    borderRadius: 2,
+  },
+  examplesSection: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  exampleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 2,
   },
   whatIfBlock: {
     padding: 16,
@@ -1155,9 +1183,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 60,
-    gap: 12,
+    paddingVertical: 14,
+    minHeight: 58,
+    gap: 14,
+  },
+  iconSlot: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   barItemRow: {
     paddingHorizontal: 16,
@@ -1171,9 +1204,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   chartCard: {
     padding: 16,
@@ -1251,12 +1284,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   headline: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '600',
     letterSpacing: -0.2,
   },
   rowTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
     letterSpacing: -0.2,
     flexShrink: 1,

@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -9,11 +8,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -28,6 +26,7 @@ import type {
   CategoryDto,
   CoachInsightResponse,
   DepositItem,
+  IncomeBucket,
   SafeToSpendResponse,
 } from '@/src/api/types';
 import {
@@ -36,24 +35,32 @@ import {
   HairlineSeparator,
   hapticSelection,
   hapticSuccess,
-  IconBadge,
   LiquidGlassSurface,
   PrimaryButton,
-  RandsafeLogo,
   SectionFooter,
   SectionHeader,
+  SegmentedControl,
   SheetHeader,
 } from '@/src/components/AppleUI';
-import { AppearanceSheet } from '@/src/components/AppearanceSheet';
+import {
+  CardIcon,
+  CashNoteIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DueClockGlyph,
+  OnPaceGlyph,
+  OverAlertGlyph,
+  StatusInline,
+  SubscriptionArcIcon,
+  UploadArrowIcon,
+  VaultLockIcon,
+} from '@/src/components/RandsafeIcons';
 import {
   type DrilldownQuery,
   TransactionsDrilldownSheet,
 } from '@/src/components/TransactionsDrilldownSheet';
-import {
-  type HeroStyle,
-  useAppConfig,
-} from '@/src/context/AppConfigContext';
-import { type AppTheme, useTheme } from '@/src/theme/useTheme';
+import { useAppConfig } from '@/src/context/AppConfigContext';
+import { useTheme } from '@/src/theme/useTheme';
 import {
   formatCycleLabel,
   formatDateTime,
@@ -62,10 +69,16 @@ import {
   shiftCycleKey,
 } from '@/src/utils/format';
 
+const INCOME_BUCKET_OPTIONS: { value: IncomeBucket; label: string }[] = [
+  { value: 'ALLOWANCE', label: 'Allowance' },
+  { value: 'EXTRA', label: 'Extra' },
+  { value: 'EXCLUDED', label: 'Exclude' },
+];
+
 export default function TodayScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { apiConfig, heroStyle, isHydrated, dataVersion, bumpDataVersion } =
+  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
     useAppConfig();
 
   const [selectedCycle, setSelectedCycle] = useState<string | undefined>(
@@ -83,10 +96,8 @@ export default function TodayScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Interactive Drill-Down & Appearance Sheets
   const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [togglingDepositId, setTogglingDepositId] = useState<string | null>(
+  const [updatingDepositId, setUpdatingDepositId] = useState<string | null>(
     null
   );
   const [drilldown, setDrilldown] = useState<DrilldownQuery | null>(null);
@@ -146,16 +157,20 @@ export default function TodayScreen() {
     setSelectedCycle(shiftCycleKey(dashboard.cycleKey, delta));
   }
 
-  async function handleToggleDeposit(
+  async function handleSetDepositBucket(
     deposit: DepositItem,
-    includeAsIncome: boolean
+    nextBucket: IncomeBucket
   ) {
-    const incomeCat = categories.find((c) => c.slug === 'income-allowance');
-    const passThroughCat = categories.find((c) => c.slug === 'reimbursements');
-    const target = includeAsIncome ? incomeCat : passThroughCat;
-    if (!target) return;
+    const slug =
+      nextBucket === 'ALLOWANCE'
+        ? 'income-allowance'
+        : nextBucket === 'EXTRA'
+          ? 'extra-money'
+          : 'reimbursements';
+    const target = categories.find((c) => c.slug === slug);
+    if (!target || target.id === deposit.category.id) return;
 
-    setTogglingDepositId(deposit.id);
+    setUpdatingDepositId(deposit.id);
     try {
       await recategoriseTransaction(apiConfig, deposit.id, {
         categoryId: target.id,
@@ -165,19 +180,25 @@ export default function TodayScreen() {
       hapticSuccess();
       bumpDataVersion();
     } finally {
-      setTogglingDepositId(null);
+      setUpdatingDepositId(null);
     }
   }
 
   const hasTransactions =
     dashboard !== null &&
     (dashboard.cycleIncomeCents > 0 ||
+      (dashboard.extraIncomeCents ?? 0) > 0 ||
       dashboard.excludedDepositsCents > 0 ||
       dashboard.totalSpentCents > 0 ||
       dashboard.currentBalanceCents !== 0);
 
+  const extraCents = dashboard?.extraIncomeCents ?? 0;
   const spendablePoolCents = dashboard
-    ? Math.max(1, dashboard.cycleIncomeCents - dashboard.autoSaveTargetCents)
+    ? Math.max(
+        1,
+        Math.max(0, dashboard.cycleIncomeCents - dashboard.autoSaveTargetCents) +
+          extraCents
+      )
     : 1;
   const spendProgressPct = dashboard
     ? Math.min(
@@ -200,22 +221,31 @@ export default function TodayScreen() {
   const overBudget = dashboard ? dashboard.remainingBudgetCents < 0 : false;
   const aheadOfPace = !overBudget && spendProgressPct > timeProgressPct + 12;
 
-  const intensityLabel = dashboard
-    ? `${dashboard.savingsIntensity.charAt(0)}${dashboard.savingsIntensity
-        .slice(1)
-        .toLowerCase()} · ${dashboard.surplusSavePercent}%`
-    : '';
+  const statusKind: 'ok' | 'warn' | 'alert' = overBudget
+    ? 'alert'
+    : aheadOfPace
+      ? 'warn'
+      : 'ok';
+  const statusLabel = overBudget
+    ? 'Over budget'
+    : aheadOfPace
+      ? 'Ahead of pace'
+      : 'On pace';
+  const statusColor = overBudget
+    ? theme.destructive
+    : aheadOfPace
+      ? theme.warning
+      : theme.tint;
 
   const totalAvgSpend = analytics
     ? analytics.avgMonthlyEssentialCents + analytics.avgMonthlyDiscretionaryCents
     : 0;
 
-  const allowanceDeposits = dashboard
-    ? dashboard.cycleDeposits.filter((d) => d.countedAsIncome)
-    : [];
-  const otherMoneyInDeposits = dashboard
-    ? dashboard.cycleDeposits.filter((d) => !d.countedAsIncome)
-    : [];
+  const fundsSummaryLabel = dashboard
+    ? extraCents > 0
+      ? `${formatZar(dashboard.cycleIncomeCents, { wholeRands: true })} + ${formatZar(extraCents, { wholeRands: true })} extra`
+      : formatZar(dashboard.cycleIncomeCents, { wholeRands: true })
+    : '';
 
   return (
     <SafeAreaView
@@ -231,119 +261,63 @@ export default function TodayScreen() {
             tintColor={theme.tint}
           />
         }>
-        {/* Branded Header with Custom Vault Arc SVG Logo + White Liquid Glass Controls */}
+        {/* Clean Editorial Header: No Logo, Bold Title + Inline Cycle Subtitle + Pure White Liquid Glass Import */}
         <View style={styles.headerRow}>
-          <View style={styles.brandGroup}>
-            <RandsafeLogo size={32} />
+          <View style={styles.titleBlock}>
             <Text style={[styles.largeTitle, { color: theme.label }]}>
-              Randsafe
+              Today
             </Text>
-          </View>
-
-          <View style={styles.headerActions}>
-            <LiquidGlassSurface style={styles.glassIconWrap}>
+            <View style={styles.subtitleRow}>
               <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  setAppearanceOpen(true);
-                }}
-                accessibilityLabel="Change palette and balance style"
-                style={({ pressed }) => [
-                  styles.iconOnlyPill,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}>
-                <SymbolView
-                  name={{
-                    ios: 'paintpalette',
-                    android: 'palette',
-                    web: 'palette',
-                  }}
-                  tintColor={theme.tint}
-                  size={16}
-                />
+                onPress={() => handleStepCycle(-1)}
+                hitSlop={10}
+                style={styles.inlineChevron}>
+                <ChevronLeftIcon size={12} color={theme.secondaryLabel} />
               </Pressable>
-            </LiquidGlassSurface>
-
-            <LiquidGlassSurface style={styles.importPillGlass}>
               <Pressable
                 onPress={() => {
-                  hapticSelection();
-                  router.push('/import');
-                }}
-                style={({ pressed }) => [
-                  styles.importPill,
-                  { opacity: pressed ? 0.72 : 1 },
-                ]}>
-                <SymbolView
-                  name={{ ios: 'arrow.up.doc', android: 'upload', web: 'upload' }}
-                  tintColor={theme.tint}
-                  size={14}
-                />
-                <Text style={[styles.importPillText, { color: theme.tint }]}>
-                  Import CSV
+                  if (selectedCycle) {
+                    hapticSelection();
+                    setSelectedCycle(undefined);
+                  }
+                }}>
+                <Text
+                  style={[
+                    styles.headerSub,
+                    styles.tabular,
+                    { color: theme.secondaryLabel },
+                  ]}>
+                  {dashboard
+                    ? `${formatCycleLabel(dashboard.cycleKey)} · ${dashboard.daysRemaining}d left`
+                    : selectedCycle ?? 'Current cycle'}
                 </Text>
               </Pressable>
-            </LiquidGlassSurface>
+              <Pressable
+                onPress={() => handleStepCycle(1)}
+                hitSlop={10}
+                style={styles.inlineChevron}>
+                <ChevronRightIcon size={12} color={theme.secondaryLabel} />
+              </Pressable>
+            </View>
           </View>
-        </View>
 
-        {/* Month-by-Month Cycle Bar (White-Filled Liquid Glass pill on iOS 26) */}
-        <View style={styles.cycleRow}>
-          <LiquidGlassSurface style={styles.cycleControl}>
-            <Pressable
-              onPress={() => handleStepCycle(-1)}
-              hitSlop={10}
-              style={styles.cycleIconBtn}>
-              <SymbolView
-                name={{
-                  ios: 'chevron.left',
-                  android: 'chevron_left',
-                  web: 'chevron_left',
-                }}
-                tintColor={theme.tint}
-                size={13}
-              />
-            </Pressable>
+          <LiquidGlassSurface style={styles.importPillGlass}>
             <Pressable
               onPress={() => {
-                if (selectedCycle) {
-                  hapticSelection();
-                  setSelectedCycle(undefined);
-                }
-              }}>
-              <Text style={[styles.cycleLabel, { color: theme.label }]}>
-                {dashboard
-                  ? formatCycleLabel(dashboard.cycleKey)
-                  : selectedCycle ?? 'Current'}
+                hapticSelection();
+                router.push('/import');
+              }}
+              style={({ pressed }) => [
+                styles.importPill,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}>
+              <UploadArrowIcon size={14} color={theme.glassContent} />
+              <Text
+                style={[styles.importPillText, { color: theme.glassContent }]}>
+                Import
               </Text>
             </Pressable>
-            <Pressable
-              onPress={() => handleStepCycle(1)}
-              hitSlop={10}
-              style={styles.cycleIconBtn}>
-              <SymbolView
-                name={{
-                  ios: 'chevron.right',
-                  android: 'chevron_right',
-                  web: 'chevron_right',
-                }}
-                tintColor={theme.tint}
-                size={13}
-              />
-            </Pressable>
           </LiquidGlassSurface>
-
-          {dashboard && (
-            <Text
-              style={[
-                styles.footnote,
-                styles.tabular,
-                { color: theme.secondaryLabel },
-              ]}>
-              {dashboard.daysRemaining}d to{' '}
-              {formatShortDate(dashboard.nextPayday)}
-            </Text>
-          )}
         </View>
 
         {loadingDash && !dashboard && (
@@ -358,16 +332,7 @@ export default function TodayScreen() {
         {error && (
           <GroupedCard style={styles.alertCard}>
             <View style={styles.alertHeader}>
-              <IconBadge
-                name={{
-                  ios: 'exclamationmark.triangle.fill',
-                  android: 'warning',
-                  web: 'warning',
-                }}
-                color={theme.destructive}
-                backgroundColor={theme.destructiveSoft}
-                round
-              />
+              <OverAlertGlyph size={20} color={theme.destructive} />
               <View style={styles.flexOne}>
                 <Text style={[styles.headline, { color: theme.label }]}>
                   Server unreachable
@@ -398,13 +363,13 @@ export default function TodayScreen() {
 
         {dashboard && !hasTransactions && (
           <GroupedCard style={styles.emptyCard}>
-            <RandsafeLogo size={52} />
+            <UploadArrowIcon size={26} color={theme.tint} />
             <Text style={[styles.emptyTitle, { color: theme.label }]}>
               No statement for {formatCycleLabel(dashboard.cycleKey)}
             </Text>
             <Text style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
-              Import a Capitec CSV file to calculate your available balance,
-              daily safe spend, and monthly averages automatically.
+              Import a Capitec CSV file to calculate your safe daily spend,
+              payday split, and monthly averages automatically.
             </Text>
             <View style={styles.fullWidth}>
               <PrimaryButton
@@ -415,73 +380,126 @@ export default function TodayScreen() {
           </GroupedCard>
         )}
 
-        {dashboard && (
+        {dashboard && hasTransactions && (
           <>
-            {/* LIVE-SWITCHABLE HERO BALANCE SECTION (Apple Card · Deep Blue Card · Borderless) */}
-            <HeroBalanceSection
-              heroStyle={heroStyle}
-              theme={theme}
-              dashboard={dashboard}
-              overBudget={overBudget}
-              aheadOfPace={aheadOfPace}
-              spendProgressPct={spendProgressPct}
-              timeProgressPct={timeProgressPct}
-              intensityLabel={intensityLabel}
-              onPressIncome={() => {
-                hapticSelection();
-                setIncomeSheetOpen(true);
-              }}
-              onPressSpent={() => {
-                hapticSelection();
-                setDrilldown({
-                  title: `Spent · ${formatCycleLabel(dashboard.cycleKey)}`,
-                  subtitle: `${formatShortDate(dashboard.cycleStart)} – ${formatShortDate(dashboard.cycleEnd)}`,
-                  params: {
-                    from: dashboard.cycleStart,
-                    to: dashboard.cycleEnd,
-                    entryType: 'EXPENSE',
-                    sort: 'amount_asc',
-                  },
-                });
-              }}
-              onPressSaveTarget={() => {
-                hapticSelection();
-                router.push('/settings');
-              }}
-            />
+            {/* PURE APPLE CARD HERO — Calm 4-element hierarchy matching approved visual */}
+            <Animated.View entering={FadeIn.duration(260)}>
+              <GroupedCard style={styles.heroCard}>
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={[styles.heroLabel, { color: theme.secondaryLabel }]}>
+                    Safe to spend today
+                  </Text>
+                  <StatusInline
+                    kind={statusKind}
+                    label={statusLabel}
+                    color={statusColor}
+                  />
+                </View>
 
-            {/* Payday Split — Interactive Rows */}
+                <View style={styles.heroFigureRow}>
+                  <Text
+                    style={[
+                      styles.heroFigure,
+                      styles.tabular,
+                      { color: overBudget ? theme.destructive : theme.label },
+                    ]}>
+                    {formatZar(dashboard.safeToSpendPerDayCents, {
+                      wholeRands: true,
+                    })}
+                  </Text>
+                  <Text
+                    style={[styles.heroUnit, { color: theme.secondaryLabel }]}>
+                    /day
+                  </Text>
+                </View>
+
+                <View style={styles.heroBarWrap}>
+                  <AnimatedProgressBar
+                    percent={spendProgressPct}
+                    color={overBudget ? theme.destructive : theme.tint}
+                    trackColor={theme.surfaceSecondary}
+                    height={4}
+                  />
+                </View>
+
+                <View style={styles.heroMetaRow}>
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setDrilldown({
+                        title: `Spent · ${formatCycleLabel(dashboard.cycleKey)}`,
+                        subtitle: `${formatShortDate(dashboard.cycleStart)} – ${formatShortDate(dashboard.cycleEnd)}`,
+                        params: {
+                          from: dashboard.cycleStart,
+                          to: dashboard.cycleEnd,
+                          entryType: 'EXPENSE',
+                          sort: 'amount_asc',
+                        },
+                      });
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.heroMetaLink,
+                      pressed && { opacity: 0.6 },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.secondaryLabel },
+                      ]}>
+                      Balance{' '}
+                      {formatZar(dashboard.currentBalanceCents, {
+                        wholeRands: true,
+                      })}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setIncomeSheetOpen(true);
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.heroMetaLink,
+                      pressed && { opacity: 0.6 },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.secondaryLabel },
+                      ]}>
+                      {fundsSummaryLabel}
+                    </Text>
+                    <ChevronRightIcon size={11} color={theme.tertiaryLabel} />
+                  </Pressable>
+                </View>
+              </GroupedCard>
+            </Animated.View>
+
+            {/* Payday Plan — Unboxed Custom SVG List Rows */}
             <SectionHeader title="Payday plan" />
             <GroupedCard>
-              <View style={styles.splitBarHeader}>
-                <PaydaySplitBar
-                  lockCents={dashboard.paydayPlan.lockInSavingsCents}
-                  cardCents={dashboard.paydayPlan.keepOnCardCents}
-                  cashCents={dashboard.paydayPlan.withdrawAsCashCents}
-                />
-              </View>
-              <HairlineSeparator insetLeft={16} />
-              <SplitRow
-                icon={{ ios: 'lock.fill', android: 'lock', web: 'lock' }}
-                iconColor={theme.tint}
-                iconBg={theme.tintSoft}
+              <CleanListRow
+                icon={<VaultLockIcon size={19} color={theme.tint} />}
                 title="Lock in savings"
-                subtitle={`Saved ${formatZar(dashboard.actualSavedCents, { wholeRands: true })} this cycle`}
+                subtitle={`Target ${dashboard.surplusSavePercent}% · saved ${formatZar(dashboard.actualSavedCents, { wholeRands: true })}`}
                 amount={formatZar(dashboard.paydayPlan.lockInSavingsCents, {
                   wholeRands: true,
                 })}
-              />
-              <HairlineSeparator insetLeft={60} />
-              <SplitRow
-                icon={{
-                  ios: 'creditcard.fill',
-                  android: 'credit_card',
-                  web: 'credit_card',
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/settings');
                 }}
-                iconColor={theme.blue}
-                iconBg={theme.blueSoft}
+              />
+              <HairlineSeparator insetLeft={48} />
+              <CleanListRow
+                icon={<CardIcon size={19} color={theme.secondaryLabel} />}
                 title="Keep on card"
-                subtitle={`${formatZar(dashboard.paydayPlan.recurringSubscriptionsCents, { wholeRands: true })} active subscriptions + R100 buffer`}
+                subtitle={`${formatZar(dashboard.paydayPlan.recurringSubscriptionsCents, { wholeRands: true })} active subs + R100 buffer`}
                 amount={formatZar(dashboard.paydayPlan.keepOnCardCents, {
                   wholeRands: true,
                 })}
@@ -494,15 +512,9 @@ export default function TodayScreen() {
                   });
                 }}
               />
-              <HairlineSeparator insetLeft={60} />
-              <SplitRow
-                icon={{
-                  ios: 'banknote.fill',
-                  android: 'payments',
-                  web: 'payments',
-                }}
-                iconColor={theme.cashTint}
-                iconBg={theme.cashSoft}
+              <HairlineSeparator insetLeft={48} />
+              <CleanListRow
+                icon={<CashNoteIcon size={19} color={theme.secondaryLabel} />}
                 title="Withdraw as cash"
                 subtitle="Physical cash for daily spend"
                 amount={formatZar(dashboard.paydayPlan.withdrawAsCashCents, {
@@ -511,7 +523,7 @@ export default function TodayScreen() {
               />
             </GroupedCard>
 
-            {/* Payday-Relative Active Digital Subscription Schedule */}
+            {/* Active Digital Subscriptions — Unboxed Architectural Status Glyphs */}
             {dashboard.upcomingSubscriptions.length > 0 && (
               <>
                 <SectionHeader
@@ -525,13 +537,13 @@ export default function TodayScreen() {
                           color:
                             dashboard.remainingSubscriptionsDueCents > 0
                               ? theme.warning
-                              : theme.positive,
+                              : theme.tint,
                           fontWeight: '600',
                         },
                       ]}>
                       {dashboard.remainingSubscriptionsDueCents > 0
-                        ? `${formatZar(dashboard.remainingSubscriptionsDueCents, { wholeRands: true })} still due`
-                        : 'All paid this cycle'}
+                        ? `${formatZar(dashboard.remainingSubscriptionsDueCents, { wholeRands: true })} due`
+                        : 'All paid'}
                     </Text>
                   }
                 />
@@ -544,8 +556,8 @@ export default function TodayScreen() {
                         : sub.daysUntilDue > 0
                           ? `In ${sub.daysUntilDue}d`
                           : `${Math.abs(sub.daysUntilDue)}d overdue`;
-                    const statusColor = sub.paidThisCycle
-                      ? theme.positive
+                    const statusCol = sub.paidThisCycle
+                      ? theme.tint
                       : sub.daysUntilDue <= 3
                         ? theme.destructive
                         : theme.warning;
@@ -554,9 +566,20 @@ export default function TodayScreen() {
                         ? 'Payday'
                         : `Payday +${sub.daysAfterPayday}d`;
 
+                    const icon = sub.paidThisCycle ? (
+                      <OnPaceGlyph size={18} color={theme.tint} />
+                    ) : sub.daysUntilDue <= 5 ? (
+                      <DueClockGlyph size={18} color={statusCol} />
+                    ) : (
+                      <SubscriptionArcIcon
+                        size={18}
+                        color={theme.secondaryLabel}
+                      />
+                    );
+
                     return (
                       <React.Fragment key={`${sub.merchant}-${idx}`}>
-                        {idx > 0 && <HairlineSeparator insetLeft={60} />}
+                        {idx > 0 && <HairlineSeparator insetLeft={48} />}
                         <Pressable
                           onPress={() => {
                             hapticSelection();
@@ -571,41 +594,12 @@ export default function TodayScreen() {
                             });
                           }}
                           style={({ pressed }) => [
-                            styles.splitRow,
+                            styles.listRow,
                             pressed && {
                               backgroundColor: theme.surfaceTertiary,
                             },
                           ]}>
-                          <View
-                            style={[
-                              styles.subDayBadge,
-                              {
-                                backgroundColor: sub.paidThisCycle
-                                  ? theme.positiveSoft
-                                  : theme.tintSoft,
-                              },
-                            ]}>
-                            {sub.paidThisCycle ? (
-                              <SymbolView
-                                name={{
-                                  ios: 'checkmark',
-                                  android: 'check',
-                                  web: 'check',
-                                }}
-                                tintColor={theme.positive}
-                                size={14}
-                              />
-                            ) : (
-                              <Text
-                                style={[
-                                  styles.subDayNum,
-                                  styles.tabular,
-                                  { color: theme.tint },
-                                ]}>
-                                +{sub.daysAfterPayday}d
-                              </Text>
-                            )}
-                          </View>
+                          <View style={styles.iconSlot}>{icon}</View>
                           <View style={styles.flexOne}>
                             <Text
                               style={[styles.rowTitle, { color: theme.label }]}
@@ -622,34 +616,23 @@ export default function TodayScreen() {
                               {paydayOffset} ·{' '}
                               <Text
                                 style={{
-                                  color: statusColor,
+                                  color: statusCol,
                                   fontWeight: '600',
                                 }}>
                                 {dueLabel}
                               </Text>
                             </Text>
                           </View>
-                          <View style={styles.tappableLabelRow}>
-                            <Text
-                              style={[
-                                styles.rowAmount,
-                                styles.tabular,
-                                { color: theme.label },
-                              ]}>
-                              {formatZar(sub.expectedAmountCents, {
-                                wholeRands: true,
-                              })}
-                            </Text>
-                            <SymbolView
-                              name={{
-                                ios: 'chevron.right',
-                                android: 'chevron_right',
-                                web: 'chevron_right',
-                              }}
-                              tintColor={theme.tertiaryLabel}
-                              size={11}
-                            />
-                          </View>
+                          <Text
+                            style={[
+                              styles.rowAmount,
+                              styles.tabular,
+                              { color: theme.label },
+                            ]}>
+                            {formatZar(sub.expectedAmountCents, {
+                              wholeRands: true,
+                            })}
+                          </Text>
                         </Pressable>
                       </React.Fragment>
                     );
@@ -657,7 +640,7 @@ export default function TodayScreen() {
                 </GroupedCard>
                 {dashboard.remainingSubscriptionsDueCents > 0 && (
                   <SectionFooter
-                    text={`Keep at least ${formatZar(dashboard.remainingSubscriptionsDueCents + 10_000, { wholeRands: true })} on your card (upcoming subscriptions + R100 buffer) so debit orders don't fail.`}
+                    text={`Keep at least ${formatZar(dashboard.remainingSubscriptionsDueCents + 10_000, { wholeRands: true })} on your card (upcoming subscriptions + R100 buffer).`}
                   />
                 )}
               </>
@@ -730,12 +713,18 @@ export default function TodayScreen() {
                           style={[
                             styles.metricVal,
                             styles.tabular,
-                            { color: theme.tint },
+                            { color: theme.label },
                           ]}>
                           {formatZar(analytics.avgMonthlyEssentialCents, {
                             wholeRands: true,
                           })}
-                          /mo
+                          <Text
+                            style={[
+                              styles.caption,
+                              { color: theme.secondaryLabel },
+                            ]}>
+                            /mo
+                          </Text>
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
@@ -755,7 +744,13 @@ export default function TodayScreen() {
                           {formatZar(analytics.avgMonthlyDiscretionaryCents, {
                             wholeRands: true,
                           })}
-                          /mo
+                          <Text
+                            style={[
+                              styles.caption,
+                              { color: theme.secondaryLabel },
+                            ]}>
+                            /mo
+                          </Text>
                         </Text>
                       </View>
                     </View>
@@ -764,7 +759,7 @@ export default function TodayScreen() {
               </>
             )}
 
-            {/* Coach Brief */}
+            {/* Coach Brief — Pure Editorial Typography */}
             <SectionHeader
               title="Coach"
               trailing={
@@ -811,15 +806,7 @@ export default function TodayScreen() {
                       <View style={styles.coachListBlock}>
                         {coach.moneyLeaks.map((leak, idx) => (
                           <View key={idx} style={styles.coachPointRow}>
-                            <SymbolView
-                              name={{
-                                ios: 'exclamationmark.circle.fill',
-                                android: 'error',
-                                web: 'error',
-                              }}
-                              tintColor={theme.warning}
-                              size={16}
-                            />
+                            <DueClockGlyph size={15} color={theme.warning} />
                             <Text
                               style={[
                                 styles.coachPointText,
@@ -839,15 +826,7 @@ export default function TodayScreen() {
                       <View style={styles.coachListBlock}>
                         {coach.actionSteps.map((step, idx) => (
                           <View key={idx} style={styles.coachPointRow}>
-                            <SymbolView
-                              name={{
-                                ios: 'checkmark.circle.fill',
-                                android: 'check_circle',
-                                web: 'check_circle',
-                              }}
-                              tintColor={theme.tint}
-                              size={16}
-                            />
+                            <OnPaceGlyph size={15} color={theme.tint} />
                             <Text
                               style={[
                                 styles.coachPointText,
@@ -860,17 +839,6 @@ export default function TodayScreen() {
                       </View>
                     </>
                   )}
-
-                  <HairlineSeparator insetLeft={16} />
-                  <View style={styles.coachFooter}>
-                    <Text
-                      style={[styles.caption, { color: theme.tertiaryLabel }]}>
-                      {coach.provider === 'GEMINI_FREE_TIER'
-                        ? `Gemini (${coach.modelName})`
-                        : 'Local summary'}
-                      {coach.cached ? ' · Cached' : ''}
-                    </Text>
-                  </View>
                 </>
               ) : (
                 <View style={styles.coachVerdictWrap}>
@@ -934,37 +902,22 @@ export default function TodayScreen() {
                               style={[styles.rowTitle, { color: theme.label }]}>
                               {env.category.name}
                             </Text>
-                            <View style={styles.tappableLabelRow}>
-                              <Text
-                                style={[
-                                  styles.footnote,
-                                  styles.tabular,
-                                  { color: barColor, fontWeight: '600' },
-                                ]}>
-                                {formatZar(env.spentCents, {
-                                  wholeRands: true,
-                                })}{' '}
-                                of{' '}
-                                {formatZar(env.limitCents, {
-                                  wholeRands: true,
-                                })}
-                              </Text>
-                              <SymbolView
-                                name={{
-                                  ios: 'chevron.right',
-                                  android: 'chevron_right',
-                                  web: 'chevron_right',
-                                }}
-                                tintColor={theme.tertiaryLabel}
-                                size={11}
-                              />
-                            </View>
+                            <Text
+                              style={[
+                                styles.footnote,
+                                styles.tabular,
+                                { color: barColor, fontWeight: '600' },
+                              ]}>
+                              {formatZar(env.spentCents, { wholeRands: true })}{' '}
+                              of{' '}
+                              {formatZar(env.limitCents, { wholeRands: true })}
+                            </Text>
                           </View>
                           <AnimatedProgressBar
                             percent={env.percentUsed}
                             color={barColor}
                             trackColor={theme.surfaceSecondary}
-                            height={5}
+                            height={4}
                           />
                         </Pressable>
                       </React.Fragment>
@@ -977,19 +930,13 @@ export default function TodayScreen() {
         )}
       </ScrollView>
 
-      {/* Live Palette & Hero Balance Style Switcher */}
-      <AppearanceSheet
-        visible={appearanceOpen}
-        onClose={() => setAppearanceOpen(false)}
-      />
-
       {/* Universal Clickable Drilldown Sheet */}
       <TransactionsDrilldownSheet
         query={drilldown}
         onClose={() => setDrilldown(null)}
       />
 
-      {/* Clean Cycle Income Inspector PageSheet */}
+      {/* 3-Way Cycle Money In Sheet (Allowance · Extra · Exclude) */}
       <Modal
         visible={incomeSheetOpen}
         animationType="slide"
@@ -999,7 +946,7 @@ export default function TodayScreen() {
           style={[styles.safe, { backgroundColor: theme.groupedBg }]}
           edges={['top', 'bottom']}>
           <SheetHeader
-            title="Cycle Income"
+            title="Money In"
             onCancel={() => setIncomeSheetOpen(false)}
             onDone={() => setIncomeSheetOpen(false)}
             doneLabel="Done"
@@ -1009,7 +956,7 @@ export default function TodayScreen() {
               <GroupedCard style={styles.sheetHero}>
                 <Text
                   style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                  Budget allowance ({formatCycleLabel(dashboard.cycleKey)})
+                  Allowance + extra money ({formatCycleLabel(dashboard.cycleKey)})
                 </Text>
                 <Text
                   style={[
@@ -1017,69 +964,107 @@ export default function TodayScreen() {
                     styles.tabular,
                     { color: theme.label },
                   ]}>
-                  {formatZar(dashboard.cycleIncomeCents)}
+                  {formatZar(dashboard.cycleIncomeCents + extraCents)}
                 </Text>
-                {dashboard.excludedDepositsCents > 0 && (
-                  <Text
-                    style={[
-                      styles.footnote,
-                      styles.tabular,
-                      { color: theme.secondaryLabel },
-                    ]}>
-                    {formatZar(dashboard.excludedDepositsCents)} kept separate
-                    in Other Money In
-                  </Text>
-                )}
+                <Text
+                  style={[
+                    styles.footnote,
+                    styles.tabular,
+                    { color: theme.secondaryLabel },
+                  ]}>
+                  Allowance {formatZar(dashboard.cycleIncomeCents, { wholeRands: true })}
+                  {extraCents > 0
+                    ? ` · Extra ${formatZar(extraCents, { wholeRands: true })}`
+                    : ''}
+                  {dashboard.excludedDepositsCents > 0
+                    ? ` · ${formatZar(dashboard.excludedDepositsCents, { wholeRands: true })} excluded`
+                    : ''}
+                </Text>
               </GroupedCard>
 
-              <SectionFooter text="Randsafe detects your recurring monthly allowance automatically. Friend repayments and extra transfers stay separate unless you turn one on." />
+              <SectionFooter text="Only your recurring Allowance sets your savings target. Flip extra spending money (e.g. takeaway cash from family) to Extra so it adds 100% to your budget without flagging you over budget." />
 
-              {/* Section 1: Allowance */}
-              <SectionHeader title="Allowance (counted in budget)" compact />
               <GroupedCard>
-                {allowanceDeposits.length === 0 ? (
+                {dashboard.cycleDeposits.length === 0 ? (
                   <View style={styles.emptyHistory}>
                     <Text
                       style={[
                         styles.subheadline,
                         { color: theme.secondaryLabel },
                       ]}>
-                      No allowance deposit detected for this cycle. Turn on any
-                      deposit below to include it.
+                      No deposits recorded in this cycle.
                     </Text>
                   </View>
                 ) : (
-                  allowanceDeposits.map((dep, idx) => (
-                    <DepositToggleRow
-                      key={dep.id}
-                      deposit={dep}
-                      index={idx}
-                      busy={togglingDepositId === dep.id}
-                      onToggle={(nextVal) => handleToggleDeposit(dep, nextVal)}
-                    />
-                  ))
+                  dashboard.cycleDeposits.map((dep, idx) => {
+                    const currentBucket: IncomeBucket =
+                      dep.incomeBucket ??
+                      (dep.category.slug === 'income-allowance'
+                        ? 'ALLOWANCE'
+                        : dep.category.slug === 'extra-money'
+                          ? 'EXTRA'
+                          : 'EXCLUDED');
+                    const busy = updatingDepositId === dep.id;
+
+                    return (
+                      <React.Fragment key={dep.id}>
+                        {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                        <View style={styles.depositBlock}>
+                          <View style={styles.rowBetween}>
+                            <View style={styles.flexOne}>
+                              <Text
+                                style={[
+                                  styles.rowTitle,
+                                  { color: theme.label },
+                                ]}
+                                numberOfLines={1}>
+                                {dep.displayName || dep.description}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.footnote,
+                                  styles.tabular,
+                                  { color: theme.secondaryLabel },
+                                ]}>
+                                {formatDateTime(dep.transactionAt)}
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                styles.rowAmount,
+                                styles.tabular,
+                                {
+                                  color:
+                                    currentBucket === 'EXCLUDED'
+                                      ? theme.secondaryLabel
+                                      : theme.positive,
+                                },
+                              ]}>
+                              {formatZar(dep.amountCents, { showPlus: true })}
+                            </Text>
+                          </View>
+
+                          {busy ? (
+                            <ActivityIndicator
+                              size="small"
+                              color={theme.tint}
+                              style={{ alignSelf: 'flex-start' }}
+                            />
+                          ) : (
+                            <SegmentedControl
+                              options={INCOME_BUCKET_OPTIONS}
+                              value={currentBucket}
+                              onChange={(next) =>
+                                void handleSetDepositBucket(dep, next)
+                              }
+                            />
+                          )}
+                        </View>
+                      </React.Fragment>
+                    );
+                  })
                 )}
               </GroupedCard>
-
-              {/* Section 2: Other Money In */}
-              {otherMoneyInDeposits.length > 0 && (
-                <>
-                  <SectionHeader title="Other money in (excluded)" compact />
-                  <GroupedCard>
-                    {otherMoneyInDeposits.map((dep, idx) => (
-                      <DepositToggleRow
-                        key={dep.id}
-                        deposit={dep}
-                        index={idx}
-                        busy={togglingDepositId === dep.id}
-                        onToggle={(nextVal) =>
-                          handleToggleDeposit(dep, nextVal)
-                        }
-                      />
-                    ))}
-                  </GroupedCard>
-                </>
-              )}
             </ScrollView>
           )}
         </SafeAreaView>
@@ -1088,504 +1073,14 @@ export default function TodayScreen() {
   );
 }
 
-function HeroBalanceSection({
-  heroStyle,
-  theme,
-  dashboard,
-  overBudget,
-  aheadOfPace,
-  spendProgressPct,
-  timeProgressPct,
-  intensityLabel,
-  onPressIncome,
-  onPressSpent,
-  onPressSaveTarget,
-}: {
-  heroStyle: HeroStyle;
-  theme: AppTheme;
-  dashboard: SafeToSpendResponse;
-  overBudget: boolean;
-  aheadOfPace: boolean;
-  spendProgressPct: number;
-  timeProgressPct: number;
-  intensityLabel: string;
-  onPressIncome: () => void;
-  onPressSpent: () => void;
-  onPressSaveTarget: () => void;
-}) {
-  const isDeepBlue = heroStyle === 'deepBlue';
-  const isBorderless = heroStyle === 'borderless';
-
-  const paceLabel = overBudget
-    ? 'Over budget'
-    : aheadOfPace
-      ? 'Ahead of pace'
-      : 'On pace';
-
-  const paceColor = isDeepBlue
-    ? overBudget
-      ? '#FF8A80'
-      : aheadOfPace
-        ? '#FFD07B'
-        : '#78E8A5'
-    : overBudget
-      ? theme.destructive
-      : aheadOfPace
-        ? theme.warning
-        : theme.positive;
-
-  const paceBg = isDeepBlue
-    ? theme.heroSurface
-    : overBudget
-      ? theme.destructiveSoft
-      : aheadOfPace
-        ? theme.warningSoft
-        : theme.positiveSoft;
-
-  const subline = overBudget
-    ? `Over spendable pool by ${formatZar(Math.abs(dashboard.remainingBudgetCents))}`
-    : `${formatZar(dashboard.remainingBudgetCents)} remaining until ${formatShortDate(dashboard.nextPayday)}`;
-
-  // 3. BORDERLESS CANVAS STYLE (Apple Cash inspired)
-  if (isBorderless) {
-    return (
-      <Animated.View
-        entering={FadeInDown.duration(300)}
-        style={styles.borderlessWrap}>
-        <View style={styles.borderlessTop}>
-          <View>
-            <Text style={[styles.heroLabelSmall, { color: theme.secondaryLabel }]}>
-              Available balance
-            </Text>
-            <Text
-              style={[
-                styles.borderlessBalance,
-                styles.tabular,
-                { color: theme.label },
-              ]}>
-              {formatZar(dashboard.currentBalanceCents)}
-            </Text>
-          </View>
-          <LiquidGlassSurface style={styles.borderlessPaceGlass}>
-            <View style={styles.paceChipInner}>
-              <View style={[styles.paceDot, { backgroundColor: paceColor }]} />
-              <Text style={[styles.paceText, { color: paceColor }]}>
-                {paceLabel}
-              </Text>
-            </View>
-          </LiquidGlassSurface>
-        </View>
-
-        <View style={styles.borderlessSafeRow}>
-          <LiquidGlassSurface style={styles.borderlessSafeGlass}>
-            <View style={styles.borderlessSafePill}>
-              <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                Safe today
-              </Text>
-              <Text
-                style={[
-                  styles.borderlessSafeAmount,
-                  styles.tabular,
-                  { color: overBudget ? theme.destructive : theme.tint },
-                ]}>
-                {formatZar(dashboard.safeToSpendPerDayCents)}/day
-              </Text>
-            </View>
-          </LiquidGlassSurface>
-          <Text
-            style={[
-              styles.footnote,
-              styles.tabular,
-              styles.flexOne,
-              { color: theme.secondaryLabel },
-            ]}>
-            {subline}
-          </Text>
-        </View>
-
-        <View style={styles.meterWrap}>
-          <AnimatedProgressBar
-            percent={spendProgressPct}
-            color={overBudget ? theme.destructive : theme.tint}
-            trackColor={theme.surfaceSecondary}
-            height={6}
-            markerPercent={timeProgressPct}
-            markerColor={theme.label}
-          />
-          <View style={styles.rowBetween}>
-            <Text
-              style={[
-                styles.caption,
-                styles.tabular,
-                { color: theme.secondaryLabel },
-              ]}>
-              {spendProgressPct}% spent · Day {dashboard.daysElapsed}/
-              {dashboard.totalDays}
-            </Text>
-            <Text
-              style={[
-                styles.caption,
-                styles.tabular,
-                { color: theme.tint, fontWeight: '600' },
-              ]}>
-              {intensityLabel}
-            </Text>
-          </View>
-        </View>
-
-        <GroupedCard>
-          <HeroFooterStrip
-            isDarkCard={false}
-            theme={theme}
-            dashboard={dashboard}
-            onPressIncome={onPressIncome}
-            onPressSpent={onPressSpent}
-            onPressSaveTarget={onPressSaveTarget}
-          />
-        </GroupedCard>
-      </Animated.View>
-    );
-  }
-
-  // 1. PURE APPLE SURFACE CARD  OR  2. DEEP BLUE CARD
-  const primaryText = isDeepBlue ? theme.heroText : theme.label;
-  const secondaryText = isDeepBlue ? theme.heroSecondary : theme.secondaryLabel;
-  const accentText = isDeepBlue ? theme.heroAccent : theme.tint;
-  const barColor = isDeepBlue
-    ? overBudget
-      ? '#FF8A80'
-      : '#FFFFFF'
-    : overBudget
-      ? theme.destructive
-      : theme.tint;
-  const trackColor = isDeepBlue ? theme.heroTrack : theme.surfaceSecondary;
-  const markerColor = isDeepBlue ? theme.heroAccent : theme.label;
-
-  return (
-    <Animated.View
-      entering={FadeInDown.duration(320)}
-      style={[
-        styles.heroCard,
-        {
-          backgroundColor: isDeepBlue ? theme.heroBg : theme.surface,
-          borderColor: isDeepBlue ? theme.heroBorder : 'transparent',
-          borderWidth: isDeepBlue ? 1 : 0,
-        },
-        theme.cardShadow,
-      ]}>
-      <View style={styles.heroTopRow}>
-        <View>
-          <Text style={[styles.heroLabelSmall, { color: secondaryText }]}>
-            Available balance
-          </Text>
-          <Text
-            style={[
-              styles.heroBalance,
-              styles.tabular,
-              { color: primaryText },
-            ]}>
-            {formatZar(dashboard.currentBalanceCents)}
-          </Text>
-        </View>
-
-        <View style={[styles.paceChip, { backgroundColor: paceBg }]}>
-          <View style={[styles.paceDot, { backgroundColor: paceColor }]} />
-          <Text style={[styles.paceText, { color: paceColor }]}>
-            {paceLabel}
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.heroMain}>
-        <Text style={[styles.heroLabelSmall, { color: secondaryText }]}>
-          Safe to spend today
-        </Text>
-        <View style={styles.heroFigureRow}>
-          <Text
-            style={[
-              styles.heroFigure,
-              styles.tabular,
-              {
-                color: overBudget
-                  ? isDeepBlue
-                    ? '#FF8A80'
-                    : theme.destructive
-                  : primaryText,
-              },
-            ]}>
-            {formatZar(dashboard.safeToSpendPerDayCents)}
-          </Text>
-          <Text style={[styles.heroUnit, { color: secondaryText }]}>/day</Text>
-        </View>
-        <Text
-          style={[
-            styles.heroSubline,
-            styles.tabular,
-            { color: secondaryText },
-          ]}>
-          {subline}
-        </Text>
-
-        <View style={styles.meterWrap}>
-          <AnimatedProgressBar
-            percent={spendProgressPct}
-            color={barColor}
-            trackColor={trackColor}
-            height={6}
-            markerPercent={timeProgressPct}
-            markerColor={markerColor}
-          />
-          <View style={styles.rowBetween}>
-            <Text
-              style={[
-                styles.caption,
-                styles.tabular,
-                { color: secondaryText },
-              ]}>
-              {spendProgressPct}% spent · Day {dashboard.daysElapsed}/
-              {dashboard.totalDays}
-            </Text>
-            <Text
-              style={[
-                styles.caption,
-                styles.tabular,
-                { color: accentText, fontWeight: '600' },
-              ]}>
-              {intensityLabel}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <HeroFooterStrip
-        isDarkCard={isDeepBlue}
-        theme={theme}
-        dashboard={dashboard}
-        onPressIncome={onPressIncome}
-        onPressSpent={onPressSpent}
-        onPressSaveTarget={onPressSaveTarget}
-      />
-    </Animated.View>
-  );
-}
-
-function HeroFooterStrip({
-  isDarkCard,
-  theme,
-  dashboard,
-  onPressIncome,
-  onPressSpent,
-  onPressSaveTarget,
-}: {
-  isDarkCard: boolean;
-  theme: AppTheme;
-  dashboard: SafeToSpendResponse;
-  onPressIncome: () => void;
-  onPressSpent: () => void;
-  onPressSaveTarget: () => void;
-}) {
-  const bg = isDarkCard ? theme.heroSurface : theme.surface;
-  const borderColor = isDarkCard ? theme.heroBorder : theme.separator;
-  const labelColor = isDarkCard ? theme.heroSecondary : theme.secondaryLabel;
-  const valueColor = isDarkCard ? theme.heroText : theme.label;
-  const accentColor = isDarkCard ? theme.heroAccent : theme.tint;
-
-  return (
-    <View
-      style={[
-        styles.heroFooter,
-        {
-          backgroundColor: bg,
-          borderTopColor: borderColor,
-          borderTopWidth: StyleSheet.hairlineWidth,
-        },
-      ]}>
-      <Pressable
-        onPress={onPressIncome}
-        style={({ pressed }) => [
-          styles.footerCol,
-          pressed && { opacity: 0.65 },
-        ]}>
-        <View style={styles.tappableLabelRow}>
-          <Text style={[styles.caption, { color: labelColor }]}>Allowance</Text>
-          <SymbolView
-            name={{
-              ios: 'chevron.right',
-              android: 'chevron_right',
-              web: 'chevron_right',
-            }}
-            tintColor={accentColor}
-            size={10}
-          />
-        </View>
-        <Text
-          style={[styles.footerMetric, styles.tabular, { color: valueColor }]}>
-          {formatZar(dashboard.cycleIncomeCents, { wholeRands: true })}
-        </Text>
-        {dashboard.excludedDepositsCents > 0 ? (
-          <Text style={[styles.microHint, { color: accentColor }]}>
-            +{formatZar(dashboard.excludedDepositsCents, { wholeRands: true })}{' '}
-            other
-          </Text>
-        ) : null}
-      </Pressable>
-
-      <View style={[styles.verticalDivider, { backgroundColor: borderColor }]} />
-
-      <Pressable
-        onPress={onPressSpent}
-        style={({ pressed }) => [
-          styles.footerCol,
-          pressed && { opacity: 0.65 },
-        ]}>
-        <View style={styles.tappableLabelRow}>
-          <Text style={[styles.caption, { color: labelColor }]}>Spent</Text>
-          <SymbolView
-            name={{
-              ios: 'chevron.right',
-              android: 'chevron_right',
-              web: 'chevron_right',
-            }}
-            tintColor={labelColor}
-            size={10}
-          />
-        </View>
-        <Text
-          style={[styles.footerMetric, styles.tabular, { color: valueColor }]}>
-          {formatZar(dashboard.totalSpentCents, { wholeRands: true })}
-        </Text>
-      </Pressable>
-
-      <View style={[styles.verticalDivider, { backgroundColor: borderColor }]} />
-
-      <Pressable
-        onPress={onPressSaveTarget}
-        style={({ pressed }) => [
-          styles.footerCol,
-          pressed && { opacity: 0.65 },
-        ]}>
-        <Text style={[styles.caption, { color: labelColor }]}>Save target</Text>
-        <Text
-          style={[styles.footerMetric, styles.tabular, { color: accentColor }]}>
-          {formatZar(dashboard.autoSaveTargetCents, { wholeRands: true })}
-        </Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function DepositToggleRow({
-  deposit,
-  index,
-  busy,
-  onToggle,
-}: {
-  deposit: DepositItem;
-  index: number;
-  busy: boolean;
-  onToggle: (nextVal: boolean) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <>
-      {index > 0 && <HairlineSeparator insetLeft={16} />}
-      <View style={styles.depositRow}>
-        <View style={styles.flexOne}>
-          <Text
-            style={[styles.rowTitle, { color: theme.label }]}
-            numberOfLines={1}>
-            {deposit.description}
-          </Text>
-          <Text
-            style={[
-              styles.footnote,
-              styles.tabular,
-              { color: theme.secondaryLabel },
-            ]}>
-            {formatZar(deposit.amountCents, { showPlus: true })} ·{' '}
-            {formatDateTime(deposit.transactionAt)}
-          </Text>
-        </View>
-        {busy ? (
-          <ActivityIndicator size="small" color={theme.tint} />
-        ) : (
-          <Switch
-            value={deposit.countedAsIncome}
-            onValueChange={onToggle}
-            trackColor={{
-              false: theme.surfaceSecondary,
-              true: theme.tint,
-            }}
-          />
-        )}
-      </View>
-    </>
-  );
-}
-
-function PaydaySplitBar({
-  lockCents,
-  cardCents,
-  cashCents,
-}: {
-  lockCents: number;
-  cardCents: number;
-  cashCents: number;
-}) {
-  const theme = useTheme();
-  const total = lockCents + cardCents + cashCents;
-  if (total <= 0) {
-    return (
-      <View
-        style={[
-          styles.splitBarTrack,
-          { backgroundColor: theme.surfaceSecondary },
-        ]}
-      />
-    );
-  }
-  return (
-    <View style={styles.splitBarTrack}>
-      {lockCents > 0 && (
-        <View
-          style={[
-            styles.splitSeg,
-            { flex: lockCents, backgroundColor: theme.tint },
-          ]}
-        />
-      )}
-      {cardCents > 0 && (
-        <View
-          style={[
-            styles.splitSeg,
-            { flex: cardCents, backgroundColor: theme.accentSoft },
-          ]}
-        />
-      )}
-      {cashCents > 0 && (
-        <View
-          style={[
-            styles.splitSeg,
-            { flex: cashCents, backgroundColor: theme.cashTint },
-          ]}
-        />
-      )}
-    </View>
-  );
-}
-
-function SplitRow({
+function CleanListRow({
   icon,
-  iconColor,
-  iconBg,
   title,
   subtitle,
   amount,
   onPress,
 }: {
-  icon: React.ComponentProps<typeof SymbolView>['name'];
-  iconColor: string;
-  iconBg: string;
+  icon: React.ReactNode;
   title: string;
   subtitle: string;
   amount: string;
@@ -1594,29 +1089,16 @@ function SplitRow({
   const theme = useTheme();
   const content = (
     <>
-      <IconBadge name={icon} color={iconColor} backgroundColor={iconBg} />
+      <View style={styles.iconSlot}>{icon}</View>
       <View style={styles.flexOne}>
         <Text style={[styles.rowTitle, { color: theme.label }]}>{title}</Text>
         <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
           {subtitle}
         </Text>
       </View>
-      <View style={styles.tappableLabelRow}>
-        <Text style={[styles.rowAmount, styles.tabular, { color: theme.label }]}>
-          {amount}
-        </Text>
-        {onPress && (
-          <SymbolView
-            name={{
-              ios: 'chevron.right',
-              android: 'chevron_right',
-              web: 'chevron_right',
-            }}
-            tintColor={theme.tertiaryLabel}
-            size={12}
-          />
-        )}
-      </View>
+      <Text style={[styles.rowAmount, styles.tabular, { color: theme.label }]}>
+        {amount}
+      </Text>
     </>
   );
 
@@ -1625,14 +1107,14 @@ function SplitRow({
       <Pressable
         onPress={onPress}
         style={({ pressed }) => [
-          styles.splitRow,
+          styles.listRow,
           pressed && { backgroundColor: theme.surfaceTertiary },
         ]}>
         {content}
       </Pressable>
     );
   }
-  return <View style={styles.splitRow}>{content}</View>;
+  return <View style={styles.listRow}>{content}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -1641,39 +1123,36 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 116,
-    gap: 10,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 18,
   },
-  brandGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  titleBlock: {
+    gap: 3,
   },
   largeTitle: {
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: '700',
-    letterSpacing: -0.6,
+    letterSpacing: -0.8,
+    lineHeight: 36,
   },
-  glassIconWrap: {
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  iconOnlyPill: {
-    width: 36,
-    height: 36,
+  subtitleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+  },
+  inlineChevron: {
+    paddingVertical: 2,
+    paddingHorizontal: 2,
+  },
+  headerSub: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   importPillGlass: {
     borderRadius: 999,
@@ -1682,221 +1161,78 @@ const styles = StyleSheet.create({
   importPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     height: 36,
-    gap: 6,
+    gap: 7,
   },
   importPillText: {
     fontSize: 14,
     fontWeight: '600',
     letterSpacing: -0.1,
   },
-  cycleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  cycleControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 6,
-    height: 34,
-    gap: 4,
-    overflow: 'hidden',
-  },
-  cycleIconBtn: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cycleLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    paddingHorizontal: 2,
-  },
-  emptyCard: {
-    padding: 24,
-    alignItems: 'center',
-    gap: 10,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  emptyBody: {
-    fontSize: 15,
-    lineHeight: 21,
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  fullWidth: {
-    width: '100%',
-  },
-  alertCard: {
-    padding: 16,
-    gap: 14,
-  },
-  alertHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  // Hero Card (Apple Card + Deep Blue Card)
+  // Pure Apple Card Hero (EXACT Screenshot 1 calm restraint)
   heroCard: {
+    padding: 20,
     borderRadius: 22,
-    overflow: 'hidden',
   },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 10,
-  },
-  heroLabelSmall: {
-    fontSize: 13,
+  heroLabel: {
+    fontSize: 14,
     fontWeight: '500',
-  },
-  heroBalance: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  paceChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    gap: 6,
-  },
-  paceChipInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    gap: 6,
-  },
-  paceDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  paceText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  heroMain: {
-    paddingHorizontal: 20,
-    paddingBottom: 18,
-    gap: 4,
   },
   heroFigureRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
+    marginTop: 10,
   },
   heroFigure: {
-    fontSize: 40,
+    fontSize: 44,
     fontWeight: '700',
-    letterSpacing: -1.4,
-    lineHeight: 46,
+    letterSpacing: -1.5,
+    lineHeight: 48,
   },
   heroUnit: {
     fontSize: 17,
     fontWeight: '500',
   },
-  heroSubline: {
-    fontSize: 14,
-    marginTop: 2,
+  heroBarWrap: {
+    marginTop: 16,
+    marginBottom: 12,
   },
-  meterWrap: {
-    marginTop: 12,
-    gap: 6,
-  },
-  heroFooter: {
+  heroMetaRow: {
     flexDirection: 'row',
-    alignItems: 'stretch',
-    paddingVertical: 13,
-  },
-  footerCol: {
-    flex: 1,
-    paddingHorizontal: 14,
-    gap: 2,
-  },
-  footerMetric: {
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  verticalDivider: {
-    width: StyleSheet.hairlineWidth,
-    marginVertical: 4,
-  },
-  // Borderless Canvas Hero (Apple Cash style)
-  borderlessWrap: {
-    paddingHorizontal: 2,
-    paddingTop: 4,
-    gap: 12,
-  },
-  borderlessTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
   },
-  borderlessBalance: {
-    fontSize: 42,
-    fontWeight: '700',
-    letterSpacing: -1.5,
-    lineHeight: 48,
-    marginTop: 2,
-  },
-  borderlessPaceGlass: {
-    borderRadius: 999,
-    overflow: 'hidden',
-    marginTop: 6,
-  },
-  borderlessSafeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  borderlessSafeGlass: {
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  borderlessSafePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 32,
-    gap: 6,
-  },
-  borderlessSafeAmount: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  // Shared layout helpers
-  tappableLabelRow: {
+  heroMetaLink: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  microHint: {
-    fontSize: 11,
+  // Clean unboxed list rows
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    minHeight: 58,
+    gap: 14,
+  },
+  iconSlot: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+  },
+  rowAmount: {
+    fontSize: 16,
     fontWeight: '600',
+    letterSpacing: -0.2,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -1904,52 +1240,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  splitBarHeader: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  splitBarTrack: {
-    flexDirection: 'row',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    gap: 2,
-  },
-  splitSeg: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  splitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 58,
-    gap: 12,
-  },
-  subDayBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subDayNum: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  rowTitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    letterSpacing: -0.2,
-  },
-  rowAmount: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
   fixedPreviewBody: {
     padding: 16,
     gap: 12,
+  },
+  splitBarTrack: {
+    flexDirection: 'row',
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+    gap: 3,
+  },
+  splitSeg: {
+    height: '100%',
+    borderRadius: 2,
   },
   metricVal: {
     fontSize: 18,
@@ -1958,7 +1262,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   textAction: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
   coachLoading: {
@@ -1971,7 +1275,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   coachVerdict: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
     lineHeight: 22,
     letterSpacing: -0.2,
@@ -1991,20 +1295,50 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  coachFooter: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
   envelopeRow: {
     paddingHorizontal: 16,
-    paddingVertical: 13,
-    gap: 8,
+    paddingVertical: 14,
+    gap: 10,
   },
-  // Income Sheet
+  emptyCard: {
+    padding: 24,
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 8,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  emptyBody: {
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  fullWidth: {
+    width: '100%',
+  },
+  alertCard: {
+    padding: 16,
+    gap: 14,
+    marginBottom: 12,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  // 3-Way Money In Sheet
   sheetScroll: {
     padding: 16,
     paddingBottom: 40,
-    gap: 10,
+    gap: 12,
   },
   sheetHero: {
     padding: 18,
@@ -2018,13 +1352,10 @@ const styles = StyleSheet.create({
   emptyHistory: {
     padding: 16,
   },
-  depositRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  depositBlock: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 58,
-    gap: 12,
+    paddingVertical: 14,
+    gap: 10,
   },
   headline: {
     fontSize: 17,

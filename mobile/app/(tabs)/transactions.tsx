@@ -1,4 +1,3 @@
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -25,6 +24,7 @@ import {
 import type {
   CategoryDto,
   EntryType,
+  SpendingGroup,
   TransactionDto,
   TransactionSort,
 } from '@/src/api/types';
@@ -35,6 +35,15 @@ import {
   hapticSuccess,
   SheetHeader,
 } from '@/src/components/AppleUI';
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseCircleIcon,
+  FilterIcon,
+  SearchIcon,
+  SortIcon,
+} from '@/src/components/RandsafeIcons';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import {
@@ -70,6 +79,25 @@ interface DaySection {
   data: TransactionDto[];
 }
 
+export function describeSpendingGroup(group: SpendingGroup): string {
+  switch (group) {
+    case 'ESSENTIAL':
+      return 'Fixed essential · counts in budget';
+    case 'WANT':
+      return 'Flexible spend · counts in budget';
+    case 'FEE':
+      return 'Bank fee · counts in budget';
+    case 'INCOME':
+      return 'Base allowance · sets monthly budget';
+    case 'EXTRA_INCOME':
+      return 'Extra money · adds 100% to spendable budget';
+    case 'SAVINGS_TRANSFER':
+      return 'Savings transfer · tracked separately';
+    case 'PASS_THROUGH':
+      return 'Transfer / Pass-through · excluded from budget';
+  }
+}
+
 export default function ActivityScreen() {
   const theme = useTheme();
   const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
@@ -81,7 +109,6 @@ export default function ActivityScreen() {
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
 
-  // Month-by-month filter + sort state
   const [activeCycleKey, setActiveCycleKey] = useState<string | null>(null);
   const [defaultCycleKey, setDefaultCycleKey] = useState<string>('');
   const [sortBy, setSortBy] = useState<TransactionSort>('date_desc');
@@ -92,7 +119,6 @@ export default function ActivityScreen() {
     null
   );
 
-  // Sheets
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [sortPickerOpen, setSortPickerOpen] = useState(false);
 
@@ -101,7 +127,7 @@ export default function ActivityScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Recategorise PageSheet State
+  // Transaction Detail & Recategorise Sheet State
   const [editingTx, setEditingTx] = useState<TransactionDto | null>(null);
   const [pickedCatId, setPickedCatId] = useState<number | null>(null);
   const [createRule, setCreateRule] = useState(false);
@@ -187,7 +213,6 @@ export default function ActivityScreen() {
     void fetchPage(0, 'replace');
   }, [fetchPage, dataVersion]);
 
-  // Date-grouped sections (Apple Card style) when sorted by date; single clean group when sorted by amount
   const sections = useMemo<DaySection[]>(() => {
     if (sortBy === 'amount_asc' || sortBy === 'amount_desc') {
       if (items.length === 0) return [];
@@ -220,6 +245,14 @@ export default function ActivityScreen() {
   const activeSortLabel =
     SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort';
 
+  const hasEditChanged =
+    editingTx !== null &&
+    pickedCatId !== null &&
+    (pickedCatId !== editingTx.category.id || createRule);
+
+  const selectedEditCategory =
+    categories.find((c) => c.id === pickedCatId) ?? editingTx?.category ?? null;
+
   function openRecategorise(tx: TransactionDto) {
     hapticSelection();
     setEditingTx(tx);
@@ -228,8 +261,13 @@ export default function ActivityScreen() {
     setRulePattern(suggestRulePattern(tx.description));
   }
 
-  async function handleSaveRecategorise() {
+  async function handleSaveOrCloseDetail() {
     if (!editingTx || pickedCatId == null) return;
+    // Never lock or mutate when user simply opened the sheet to check what type a transaction is!
+    if (!hasEditChanged) {
+      setEditingTx(null);
+      return;
+    }
     setSavingEdit(true);
     try {
       const updated = await recategoriseTransaction(apiConfig, editingTx.id, {
@@ -257,7 +295,6 @@ export default function ActivityScreen() {
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
       edges={['top']}>
       <View style={styles.topSection}>
-        {/* Clean Header — Categorisation & cleanup happen automatically on CSV import */}
         <View style={styles.titleRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Activity
@@ -272,7 +309,7 @@ export default function ActivityScreen() {
           </Text>
         </View>
 
-        {/* Month-by-Month Cycle Switcher + Total Count */}
+        {/* Month-by-Month Cycle Switcher */}
         <View style={styles.monthBar}>
           <View style={styles.monthControls}>
             <Pressable
@@ -310,7 +347,9 @@ export default function ActivityScreen() {
                 styles.cycleStepper,
                 {
                   backgroundColor:
-                    activeCycleKey !== null ? theme.surface : theme.surfaceSecondary,
+                    activeCycleKey !== null
+                      ? theme.surface
+                      : theme.surfaceSecondary,
                 },
               ]}>
               <Pressable
@@ -323,15 +362,7 @@ export default function ActivityScreen() {
                 }}
                 hitSlop={8}
                 style={styles.cycleStepBtn}>
-                <SymbolView
-                  name={{
-                    ios: 'chevron.left',
-                    android: 'chevron_left',
-                    web: 'chevron_left',
-                  }}
-                  tintColor={theme.tint}
-                  size={12}
-                />
+                <ChevronLeftIcon size={12} color={theme.tint} />
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -365,35 +396,19 @@ export default function ActivityScreen() {
                 }}
                 hitSlop={8}
                 style={styles.cycleStepBtn}>
-                <SymbolView
-                  name={{
-                    ios: 'chevron.right',
-                    android: 'chevron_right',
-                    web: 'chevron_right',
-                  }}
-                  tintColor={theme.tint}
-                  size={12}
-                />
+                <ChevronRightIcon size={12} color={theme.tint} />
               </Pressable>
             </View>
           </View>
         </View>
 
-        {/* Native iOS Search Field */}
+        {/* Search Field */}
         <View
           style={[
             styles.searchField,
             { backgroundColor: theme.surfaceSecondary },
           ]}>
-          <SymbolView
-            name={{
-              ios: 'magnifyingglass',
-              android: 'search',
-              web: 'search',
-            }}
-            tintColor={theme.tertiaryLabel}
-            size={16}
-          />
+          <SearchIcon size={15} color={theme.tertiaryLabel} />
           <TextInput
             value={searchInput}
             onChangeText={setSearchInput}
@@ -409,20 +424,12 @@ export default function ActivityScreen() {
                 setDebouncedSearch('');
               }}
               hitSlop={10}>
-              <SymbolView
-                name={{
-                  ios: 'xmark.circle.fill',
-                  android: 'cancel',
-                  web: 'cancel',
-                }}
-                tintColor={theme.tertiaryLabel}
-                size={16}
-              />
+              <CloseCircleIcon size={16} color={theme.tertiaryLabel} />
             </Pressable>
           )}
         </View>
 
-        {/* Single Sleek Filter & Sort Strip */}
+        {/* Filter & Sort Strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -433,15 +440,7 @@ export default function ActivityScreen() {
               setSortPickerOpen(true);
             }}
             style={[styles.actionPill, { backgroundColor: theme.surface }]}>
-            <SymbolView
-              name={{
-                ios: 'arrow.up.arrow.down',
-                android: 'swap_vert',
-                web: 'swap_vert',
-              }}
-              tintColor={theme.tint}
-              size={13}
-            />
+            <SortIcon size={13} color={theme.tint} />
             <Text style={[styles.filterPillText, { color: theme.label }]}>
               {activeSortLabel}
             </Text>
@@ -468,15 +467,7 @@ export default function ActivityScreen() {
                 ]}
               />
             ) : (
-              <SymbolView
-                name={{
-                  ios: 'line.3.horizontal.decrease',
-                  android: 'filter_list',
-                  web: 'filter_list',
-                }}
-                tintColor={theme.secondaryLabel}
-                size={13}
-              />
+              <FilterIcon size={13} color={theme.secondaryLabel} />
             )}
             <Text
               style={[
@@ -572,9 +563,8 @@ export default function ActivityScreen() {
               ? 'Pending'
               : item.recurring
                 ? 'Subscription'
-                : item.categoryLocked
-                  ? 'Pinned'
-                  : null;
+                : null;
+            const cleanTitle = item.displayName || item.description;
 
             return (
               <View
@@ -583,7 +573,7 @@ export default function ActivityScreen() {
                   isFirst && styles.rowFirst,
                   isLast && styles.rowLast,
                 ]}>
-                {index > 0 && <HairlineSeparator insetLeft={58} />}
+                {index > 0 && <HairlineSeparator insetLeft={34} />}
                 <Pressable
                   onPress={() => openRecategorise(item)}
                   style={({ pressed }) => [
@@ -592,22 +582,16 @@ export default function ActivityScreen() {
                   ]}>
                   <View
                     style={[
-                      styles.txIconCircle,
-                      { backgroundColor: `${item.category.colorHex}1F` },
-                    ]}>
-                    <View
-                      style={[
-                        styles.txColorDot,
-                        { backgroundColor: item.category.colorHex },
-                      ]}
-                    />
-                  </View>
+                      styles.categoryDot,
+                      { backgroundColor: item.category.colorHex },
+                    ]}
+                  />
 
                   <View style={styles.txMiddle}>
                     <Text
                       style={[styles.txDesc, { color: theme.label }]}
                       numberOfLines={1}>
-                      {item.description}
+                      {cleanTitle}
                     </Text>
                     <Text
                       style={[styles.txMeta, { color: theme.secondaryLabel }]}
@@ -621,7 +605,7 @@ export default function ActivityScreen() {
                           style={{
                             color: item.pending
                               ? theme.warning
-                              : theme.tertiaryLabel,
+                              : theme.tint,
                           }}>
                           {' '}
                           · {statusText}
@@ -630,28 +614,17 @@ export default function ActivityScreen() {
                     </Text>
                   </View>
 
-                  <View style={styles.txRight}>
-                    <Text
-                      style={[
-                        styles.txAmount,
-                        styles.tabular,
-                        {
-                          color:
-                            item.amountCents > 0 ? theme.positive : theme.label,
-                        },
-                      ]}>
-                      {formatZar(item.amountCents, { showPlus: true })}
-                    </Text>
-                    <SymbolView
-                      name={{
-                        ios: 'chevron.right',
-                        android: 'chevron_right',
-                        web: 'chevron_right',
-                      }}
-                      tintColor={theme.tertiaryLabel}
-                      size={12}
-                    />
-                  </View>
+                  <Text
+                    style={[
+                      styles.txAmount,
+                      styles.tabular,
+                      {
+                        color:
+                          item.amountCents > 0 ? theme.positive : theme.label,
+                      },
+                    ]}>
+                    {formatZar(item.amountCents, { showPlus: true })}
+                  </Text>
                 </Pressable>
               </View>
             );
@@ -712,15 +685,7 @@ export default function ActivityScreen() {
                       {opt.label}
                     </Text>
                     {sortBy === opt.value && (
-                      <SymbolView
-                        name={{
-                          ios: 'checkmark',
-                          android: 'check',
-                          web: 'check',
-                        }}
-                        tintColor={theme.tint}
-                        size={16}
-                      />
+                      <CheckIcon size={16} color={theme.tint} />
                     )}
                   </Pressable>
                 </React.Fragment>
@@ -761,16 +726,12 @@ export default function ActivityScreen() {
                   All categories
                 </Text>
                 {selectedCategoryId === null && (
-                  <SymbolView
-                    name={{ ios: 'checkmark', android: 'check', web: 'check' }}
-                    tintColor={theme.tint}
-                    size={16}
-                  />
+                  <CheckIcon size={16} color={theme.tint} />
                 )}
               </Pressable>
               {categories.map((cat) => (
                 <React.Fragment key={cat.id}>
-                  <HairlineSeparator insetLeft={48} />
+                  <HairlineSeparator insetLeft={34} />
                   <Pressable
                     onPress={() => {
                       hapticSelection();
@@ -780,7 +741,7 @@ export default function ActivityScreen() {
                     style={styles.catChoiceRow}>
                     <View
                       style={[
-                        styles.txColorDot,
+                        styles.categoryDot,
                         { backgroundColor: cat.colorHex },
                       ]}
                     />
@@ -793,15 +754,7 @@ export default function ActivityScreen() {
                       {cat.name}
                     </Text>
                     {selectedCategoryId === cat.id && (
-                      <SymbolView
-                        name={{
-                          ios: 'checkmark',
-                          android: 'check',
-                          web: 'check',
-                        }}
-                        tintColor={theme.tint}
-                        size={16}
-                      />
+                      <CheckIcon size={16} color={theme.tint} />
                     )}
                   </Pressable>
                 </React.Fragment>
@@ -811,7 +764,7 @@ export default function ActivityScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Recategorise PageSheet */}
+      {/* Transaction Details & Category Sheet (Inspect without accidentally locking!) */}
       <Modal
         visible={editingTx !== null}
         animationType="slide"
@@ -821,9 +774,10 @@ export default function ActivityScreen() {
           style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
           edges={['top', 'bottom']}>
           <SheetHeader
-            title="Category"
+            title="Transaction"
             onCancel={() => setEditingTx(null)}
-            onDone={handleSaveRecategorise}
+            onDone={handleSaveOrCloseDetail}
+            doneLabel={hasEditChanged ? 'Save' : 'Done'}
             saving={savingEdit}
           />
           {editingTx && (
@@ -832,7 +786,7 @@ export default function ActivityScreen() {
               showsVerticalScrollIndicator={false}>
               <GroupedCard style={styles.sheetSummary}>
                 <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
-                  {editingTx.description}
+                  {editingTx.displayName || editingTx.description}
                 </Text>
                 <Text
                   style={[
@@ -847,12 +801,32 @@ export default function ActivityScreen() {
                   ]}>
                   {formatZar(editingTx.amountCents, { showPlus: true })}
                 </Text>
+                {selectedEditCategory && (
+                  <Text
+                    style={[
+                      styles.budgetTypeText,
+                      { color: theme.tint },
+                    ]}>
+                    {describeSpendingGroup(selectedEditCategory.spendingGroup)}
+                  </Text>
+                )}
                 <Text
                   style={[
                     styles.sheetTxOrig,
                     { color: theme.secondaryLabel },
                   ]}>
-                  {editingTx.originalDescription}
+                  {formatDateTime(editingTx.transactionAt)}
+                </Text>
+                <Text
+                  style={[
+                    styles.sheetTxRaw,
+                    { color: theme.tertiaryLabel },
+                  ]}>
+                  Bank statement: {editingTx.description}
+                  {editingTx.originalDescription &&
+                  editingTx.originalDescription !== editingTx.description
+                    ? `\n${editingTx.originalDescription}`
+                    : ''}
                 </Text>
               </GroupedCard>
 
@@ -867,7 +841,7 @@ export default function ActivityScreen() {
                         styles.footnote,
                         { color: theme.secondaryLabel },
                       ]}>
-                      Updates unlocked matches and future imports
+                      Updates matching transactions and future imports
                     </Text>
                   </View>
                   <Switch
@@ -909,7 +883,7 @@ export default function ActivityScreen() {
                   const selected = pickedCatId === cat.id;
                   return (
                     <React.Fragment key={cat.id}>
-                      {idx > 0 && <HairlineSeparator insetLeft={48} />}
+                      {idx > 0 && <HairlineSeparator insetLeft={34} />}
                       <Pressable
                         onPress={() => {
                           hapticSelection();
@@ -918,7 +892,7 @@ export default function ActivityScreen() {
                         style={styles.catChoiceRow}>
                         <View
                           style={[
-                            styles.txColorDot,
+                            styles.categoryDot,
                             { backgroundColor: cat.colorHex },
                           ]}
                         />
@@ -931,15 +905,7 @@ export default function ActivityScreen() {
                           {cat.name}
                         </Text>
                         {selected && (
-                          <SymbolView
-                            name={{
-                              ios: 'checkmark',
-                              android: 'check',
-                              web: 'check',
-                            }}
-                            tintColor={theme.tint}
-                            size={16}
-                          />
+                          <CheckIcon size={16} color={theme.tint} />
                         )}
                       </Pressable>
                     </React.Fragment>
@@ -960,31 +926,19 @@ const styles = StyleSheet.create({
   },
   topSection: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 10,
     gap: 10,
   },
   titleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'baseline',
   },
   largeTitle: {
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: '700',
-    letterSpacing: -0.5,
-  },
-  aiPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    height: 34,
-    gap: 6,
-  },
-  aiPillText: {
-    fontSize: 13,
-    fontWeight: '600',
+    letterSpacing: -0.7,
   },
   monthBar: {
     flexDirection: 'row',
@@ -1072,6 +1026,11 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 3.5,
   },
+  categoryDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
   errorWrap: {
     paddingHorizontal: 16,
     paddingBottom: 6,
@@ -1101,56 +1060,39 @@ const styles = StyleSheet.create({
   dayHeader: {
     fontSize: 13,
     fontWeight: '600',
-    paddingHorizontal: 6,
-    paddingTop: 14,
+    paddingHorizontal: 4,
+    paddingTop: 18,
     paddingBottom: 6,
   },
   rowFirst: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     overflow: 'hidden',
   },
   rowLast: {
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
     overflow: 'hidden',
   },
   txRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 60,
+    paddingVertical: 13,
+    minHeight: 58,
     gap: 12,
-  },
-  txIconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  txColorDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
   },
   txMiddle: {
     flex: 1,
     gap: 2,
   },
   txDesc: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
     letterSpacing: -0.2,
   },
   txMeta: {
     fontSize: 13,
-  },
-  txRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   txAmount: {
     fontSize: 16,
@@ -1177,26 +1119,32 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   sheetSummary: {
-    padding: 16,
-    gap: 4,
+    padding: 18,
+    gap: 5,
   },
   sheetTxTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '600',
+    letterSpacing: -0.3,
   },
   sheetTxAmount: {
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '700',
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
     marginVertical: 2,
+  },
+  budgetTypeText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   sheetTxOrig: {
     fontSize: 13,
+    marginTop: 2,
   },
-  aiChangeRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    gap: 2,
+  sheetTxRaw: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 6,
   },
   switchRow: {
     flexDirection: 'row',
@@ -1220,10 +1168,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     minHeight: 48,
-    gap: 14,
+    gap: 12,
   },
   rowTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '400',
   },
   footnote: {

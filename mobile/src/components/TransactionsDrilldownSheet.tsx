@@ -1,4 +1,3 @@
-import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,7 +19,11 @@ import {
   recategoriseTransaction,
   type TransactionSearchParams,
 } from '@/src/api/client';
-import type { CategoryDto, TransactionDto } from '@/src/api/types';
+import type {
+  CategoryDto,
+  SpendingGroup,
+  TransactionDto,
+} from '@/src/api/types';
 import {
   GroupedCard,
   HairlineSeparator,
@@ -28,6 +31,7 @@ import {
   hapticSuccess,
   SheetHeader,
 } from '@/src/components/AppleUI';
+import { CheckIcon } from '@/src/components/RandsafeIcons';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import {
@@ -40,6 +44,25 @@ export interface DrilldownQuery {
   title: string;
   subtitle?: string;
   params: TransactionSearchParams;
+}
+
+function describeGroup(group: SpendingGroup): string {
+  switch (group) {
+    case 'ESSENTIAL':
+      return 'Fixed essential · counts in budget';
+    case 'WANT':
+      return 'Flexible spend · counts in budget';
+    case 'FEE':
+      return 'Bank fee · counts in budget';
+    case 'INCOME':
+      return 'Base allowance · sets monthly budget';
+    case 'EXTRA_INCOME':
+      return 'Extra money · adds 100% to spendable budget';
+    case 'SAVINGS_TRANSFER':
+      return 'Savings transfer · tracked separately';
+    case 'PASS_THROUGH':
+      return 'Transfer / Pass-through · excluded from budget';
+  }
 }
 
 export function TransactionsDrilldownSheet({
@@ -57,7 +80,6 @@ export function TransactionsDrilldownSheet({
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Inline recategorise sub-view inside the sheet
   const [editingTx, setEditingTx] = useState<TransactionDto | null>(null);
   const [pickedCatId, setPickedCatId] = useState<number | null>(null);
   const [createRule, setCreateRule] = useState(false);
@@ -89,8 +111,20 @@ export function TransactionsDrilldownSheet({
 
   const totalSignedCents = items.reduce((acc, t) => acc + t.amountCents, 0);
 
-  async function handleSaveRecategorise() {
+  const hasChanged =
+    editingTx !== null &&
+    pickedCatId !== null &&
+    (pickedCatId !== editingTx.category.id || createRule);
+
+  const selectedCat =
+    categories.find((c) => c.id === pickedCatId) ?? editingTx?.category ?? null;
+
+  async function handleSaveOrClose() {
     if (!editingTx || pickedCatId == null) return;
+    if (!hasChanged) {
+      setEditingTx(null);
+      return;
+    }
     setSaving(true);
     try {
       await recategoriseTransaction(apiConfig, editingTx.id, {
@@ -119,15 +153,16 @@ export function TransactionsDrilldownSheet({
         {editingTx ? (
           <>
             <SheetHeader
-              title="Recategorise"
+              title="Transaction"
               onCancel={() => setEditingTx(null)}
-              onDone={handleSaveRecategorise}
+              onDone={handleSaveOrClose}
+              doneLabel={hasChanged ? 'Save' : 'Done'}
               saving={saving}
             />
             <ScrollView contentContainerStyle={styles.scroll}>
               <GroupedCard style={styles.summaryCard}>
                 <Text style={[styles.txTitle, { color: theme.label }]}>
-                  {editingTx.description}
+                  {editingTx.displayName || editingTx.description}
                 </Text>
                 <Text
                   style={[
@@ -137,8 +172,20 @@ export function TransactionsDrilldownSheet({
                   ]}>
                   {formatZar(editingTx.amountCents, { showPlus: true })}
                 </Text>
+                {selectedCat && (
+                  <Text style={[styles.budgetType, { color: theme.tint }]}>
+                    {describeGroup(selectedCat.spendingGroup)}
+                  </Text>
+                )}
                 <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                  {editingTx.originalDescription}
+                  {formatDateTime(editingTx.transactionAt)}
+                </Text>
+                <Text style={[styles.rawText, { color: theme.tertiaryLabel }]}>
+                  Bank statement: {editingTx.description}
+                  {editingTx.originalDescription &&
+                  editingTx.originalDescription !== editingTx.description
+                    ? `\n${editingTx.originalDescription}`
+                    : ''}
                 </Text>
               </GroupedCard>
 
@@ -182,7 +229,7 @@ export function TransactionsDrilldownSheet({
               <GroupedCard>
                 {categories.map((cat, idx) => (
                   <React.Fragment key={cat.id}>
-                    {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                    {idx > 0 && <HairlineSeparator insetLeft={34} />}
                     <Pressable
                       onPress={() => {
                         hapticSelection();
@@ -201,15 +248,7 @@ export function TransactionsDrilldownSheet({
                         {cat.name}
                       </Text>
                       {pickedCatId === cat.id && (
-                        <SymbolView
-                          name={{
-                            ios: 'checkmark',
-                            android: 'check',
-                            web: 'check',
-                          }}
-                          tintColor={theme.tint}
-                          size={16}
-                        />
+                        <CheckIcon size={16} color={theme.tint} />
                       )}
                     </Pressable>
                   </React.Fragment>
@@ -247,7 +286,7 @@ export function TransactionsDrilldownSheet({
                   style={[styles.footnote, { color: theme.secondaryLabel }]}>
                   {totalElements}{' '}
                   {totalElements === 1 ? 'transaction' : 'transactions'} · Tap
-                  any row to recategorise
+                  any row for details
                 </Text>
               </GroupedCard>
 
@@ -266,7 +305,7 @@ export function TransactionsDrilldownSheet({
                 <GroupedCard>
                   {items.map((tx, idx) => (
                     <React.Fragment key={tx.id}>
-                      {idx > 0 && <HairlineSeparator insetLeft={48} />}
+                      {idx > 0 && <HairlineSeparator insetLeft={34} />}
                       <Pressable
                         onPress={() => {
                           hapticSelection();
@@ -289,7 +328,7 @@ export function TransactionsDrilldownSheet({
                           <Text
                             style={[styles.txTitle, { color: theme.label }]}
                             numberOfLines={1}>
-                            {tx.description}
+                            {tx.displayName || tx.description}
                           </Text>
                           <Text
                             style={[
@@ -301,30 +340,19 @@ export function TransactionsDrilldownSheet({
                             {formatDateTime(tx.transactionAt)}
                           </Text>
                         </View>
-                        <View style={styles.txRight}>
-                          <Text
-                            style={[
-                              styles.txAmount,
-                              styles.tabular,
-                              {
-                                color:
-                                  tx.amountCents > 0
-                                    ? theme.positive
-                                    : theme.label,
-                              },
-                            ]}>
-                            {formatZar(tx.amountCents, { showPlus: true })}
-                          </Text>
-                          <SymbolView
-                            name={{
-                              ios: 'chevron.right',
-                              android: 'chevron_right',
-                              web: 'chevron_right',
-                            }}
-                            tintColor={theme.tertiaryLabel}
-                            size={12}
-                          />
-                        </View>
+                        <Text
+                          style={[
+                            styles.txAmount,
+                            styles.tabular,
+                            {
+                              color:
+                                tx.amountCents > 0
+                                  ? theme.positive
+                                  : theme.label,
+                            },
+                          ]}>
+                          {formatZar(tx.amountCents, { showPlus: true })}
+                        </Text>
                       </Pressable>
                     </React.Fragment>
                   ))}
@@ -349,12 +377,21 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     padding: 18,
-    gap: 4,
+    gap: 5,
   },
   summaryTotal: {
     fontSize: 32,
     fontWeight: '700',
     letterSpacing: -0.9,
+  },
+  budgetType: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  rawText: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 6,
   },
   loadingWrap: {
     padding: 28,
@@ -364,24 +401,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 13,
     minHeight: 58,
     gap: 12,
   },
   dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   txTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '500',
     letterSpacing: -0.2,
-  },
-  txRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   txAmount: {
     fontSize: 15,

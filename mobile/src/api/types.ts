@@ -1,17 +1,25 @@
-export interface HealthResponse {
-  status: string;
-  app: string;
-  version: string;
-  timestamp: string;
-}
-
 export type SpendingGroup =
   | 'ESSENTIAL'
   | 'WANT'
   | 'FEE'
   | 'SAVINGS_TRANSFER'
   | 'INCOME'
+  | 'EXTRA_INCOME'
   | 'PASS_THROUGH';
+
+export type EntryType =
+  | 'EXPENSE'
+  | 'INCOME'
+  | 'FEE'
+  | 'TRANSFER_IN'
+  | 'TRANSFER_OUT'
+  | 'REFUND';
+
+export type SavingsIntensity = 'BALANCED' | 'FOCUSED' | 'STRICT';
+
+export type RuleMatchField = 'DESCRIPTION' | 'ORIGINAL_DESCRIPTION' | 'ANY';
+
+export type RuleMatchType = 'CONTAINS' | 'STARTS_WITH' | 'REGEX';
 
 export type TransactionSort =
   | 'date_desc'
@@ -19,13 +27,14 @@ export type TransactionSort =
   | 'amount_asc'
   | 'amount_desc';
 
-export type EntryType = 'EXPENSE' | 'INCOME' | 'FEE' | 'TRANSFER' | 'REFUND';
+export type IncomeBucket = 'ALLOWANCE' | 'EXTRA' | 'EXCLUDED';
 
-export type SavingsIntensity = 'BALANCED' | 'FOCUSED' | 'STRICT';
-
-export type RuleMatchField = 'DESCRIPTION' | 'ORIGINAL_DESCRIPTION' | 'ANY';
-
-export type RuleMatchType = 'CONTAINS' | 'STARTS_WITH' | 'REGEX';
+export interface HealthResponse {
+  status: string;
+  app: string;
+  version: string;
+  timestamp: string;
+}
 
 export interface CategoryDto {
   id: number;
@@ -38,25 +47,11 @@ export interface CategoryDto {
   system: boolean;
 }
 
-export interface ImportSummaryResponse {
-  batchId: string;
-  bankCode: string;
-  filename: string;
-  totalRows: number;
-  importedRows: number;
-  duplicateRows: number;
-  reconciledPendingRows: number;
-  skippedZeroAmountRows: number;
-  settledBalanceCents: number;
-  pendingHoldsCents: number;
-  availableBalanceCents: number;
-  importedAt: string;
-}
-
 export interface TransactionDto {
   id: string;
   postingDate: string;
   transactionAt: string;
+  displayName?: string;
   description: string;
   originalDescription: string;
   bankParentCategory: string | null;
@@ -78,10 +73,19 @@ export interface PagedResponse<T> {
   totalPages: number;
 }
 
-export interface RecategoriseRequest {
-  categoryId: number;
-  createRule: boolean;
-  rulePattern: string | null;
+export interface ImportSummaryResponse {
+  batchId: string;
+  bankCode: string;
+  filename: string;
+  totalRows: number;
+  importedRows: number;
+  duplicateRows: number;
+  reconciledPendingRows: number;
+  skippedZeroAmountRows: number;
+  settledBalanceCents: number;
+  pendingHoldsCents: number;
+  availableBalanceCents: number;
+  importedAt: string;
 }
 
 export interface CategoryRuleDto {
@@ -104,9 +108,32 @@ export interface UpsertRuleRequest {
   active?: boolean;
 }
 
+export interface RecategoriseRequest {
+  categoryId: number;
+  createRule: boolean;
+  rulePattern?: string | null;
+}
+
 export interface ReapplyRulesResponse {
   evaluatedTransactions: number;
   updatedTransactions: number;
+}
+
+export interface OrganisedMerchant {
+  merchant: string;
+  categorySlug: string;
+  categoryName: string;
+  matchingTransactions: number;
+  reason: string;
+}
+
+export interface AiOrganiseResponse {
+  provider: string;
+  modelName: string;
+  merchantsAnalysed: number;
+  rulesCreated: number;
+  transactionsUpdated: number;
+  changes: OrganisedMerchant[];
 }
 
 export interface BudgetSettingsDto {
@@ -160,30 +187,15 @@ export interface EnvelopeProgress {
   status: 'OK' | 'WARNING' | 'EXCEEDED';
 }
 
-export interface OrganisedMerchant {
-  merchant: string;
-  categorySlug: string;
-  categoryName: string;
-  matchingTransactions: number;
-  reason: string;
-}
-
-export interface AiOrganiseResponse {
-  provider: string;
-  modelName: string;
-  merchantsAnalysed: number;
-  rulesCreated: number;
-  transactionsUpdated: number;
-  changes: OrganisedMerchant[];
-}
-
 export interface DepositItem {
   id: string;
   transactionAt: string;
+  displayName?: string;
   description: string;
   originalDescription: string;
   amountCents: number;
   countedAsIncome: boolean;
+  incomeBucket?: IncomeBucket;
   category: CategoryDto;
 }
 
@@ -209,6 +221,7 @@ export interface SafeToSpendResponse {
   settledBalanceCents: number;
   currentBalanceCents: number;
   cycleIncomeCents: number;
+  extraIncomeCents: number;
   excludedDepositsCents: number;
   rollingEssentialBaselineCents: number;
   saveableSurplusCents: number;
@@ -259,6 +272,7 @@ export interface MonthlyTrend {
 
 export interface MerchantLeak {
   merchant: string;
+  searchKeyword?: string;
   totalSpentCents: number;
   swipeCount: number;
 }
@@ -273,6 +287,13 @@ export interface MoneyLeaks {
   topImpulseMerchants: MerchantLeak[];
 }
 
+export interface SavingsExample {
+  title: string;
+  monthlySavingsCents: number;
+  annualSavingsCents: number;
+  detail: string;
+}
+
 export interface StingReport {
   totalIncomePeriodCents: number;
   totalWantsPeriodCents: number;
@@ -281,6 +302,7 @@ export interface StingReport {
   responsibleSaveTargetPeriodCents: number;
   missedSavingsCents: number;
   headline: string;
+  concreteExamples?: SavingsExample[];
 }
 
 export interface AnalyticsSummaryResponse {

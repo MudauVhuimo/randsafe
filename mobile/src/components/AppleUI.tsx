@@ -1,6 +1,5 @@
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
@@ -47,31 +46,27 @@ const SUPPORTS_LIQUID_GLASS =
   isLiquidGlassAvailable();
 
 /**
- * Native Apple iOS 26 Liquid Glass surface for floating navigation & control pills.
- * Always filled with crisp clean white glass in Light mode (and frosted translucent white in Dark).
+ * Native Apple iOS 26 Liquid Glass surface.
+ * In Dark Mode uses pure native translucent Liquid Glass; in Light Mode uses frosted deep-Nordic glass
+ * so ALL icons and labels inside Liquid Glass are always pure crisp #FFFFFF.
  */
 export function LiquidGlassSurface({
   children,
   style,
-  tintColor,
   interactive = true,
-  fallbackBg,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-  tintColor?: string;
   interactive?: boolean;
-  fallbackBg?: string;
 }) {
   const theme = useTheme();
-  const resolvedTint = tintColor ?? theme.glassTint;
 
   if (SUPPORTS_LIQUID_GLASS) {
     return (
       <GlassView
         glassEffectStyle="regular"
         isInteractive={interactive}
-        tintColor={resolvedTint}
+        tintColor={theme.isDark ? undefined : theme.glassTintLight}
         style={style}>
         {children}
       </GlassView>
@@ -82,11 +77,10 @@ export function LiquidGlassSurface({
     <View
       style={[
         {
-          backgroundColor: fallbackBg ?? theme.glassFallbackBg,
-          borderWidth: StyleSheet.hairlineWidth,
+          backgroundColor: theme.glassFallbackBg,
+          borderWidth: 1,
           borderColor: theme.glassBorder,
         },
-        theme.cardShadow,
         style,
       ]}>
       {children}
@@ -95,45 +89,11 @@ export function LiquidGlassSurface({
 }
 
 /**
- * Custom Randsafe "Vault Arc" vector emblem (Concept B):
- * A precision circular vault ring opening at the bottom-right for the geometric R leg.
+ * Custom Randsafe "Vault Arc" emblem — used strictly for App Icon / Import splash,
+ * never stamped on the Today start screen.
  */
-export function RandsafeLogo({
-  size = 30,
-  variant = 'badge',
-}: {
-  size?: number;
-  variant?: 'badge' | 'mark';
-}) {
+export function RandsafeLogo({ size = 44 }: { size?: number }) {
   const theme = useTheme();
-
-  if (variant === 'mark') {
-    const primaryStroke = theme.palette === 'mono' ? theme.label : theme.tint;
-    return (
-      <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
-        <Path
-          d="M35.4 53.7C23.5 55.6 12.2 47.4 10.3 35.4C8.4 23.5 16.6 12.2 28.6 10.3C40.5 8.4 51.8 16.6 53.7 28.6C54.1 31.1 54.1 33.6 53.6 36"
-          stroke={primaryStroke}
-          strokeWidth={5.2}
-          strokeLinecap="round"
-        />
-        <Path
-          d="M25.5 41V21.5H34C38.2 21.5 41 24.1 41 27.9C41 31.7 38.2 34.3 34 34.3H25.5"
-          stroke={primaryStroke}
-          strokeWidth={4.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M34.5 34.8L48.5 48.8"
-          stroke={theme.accentSoft}
-          strokeWidth={5.2}
-          strokeLinecap="round"
-        />
-      </Svg>
-    );
-  }
-
   const radius = Math.round(size * 0.27);
   const svgSize = Math.round(size * 0.78);
 
@@ -176,29 +136,25 @@ export function RandsafeLogo({
 }
 
 /**
- * Smooth Apple-physics animated horizontal bar.
+ * Hairline Apple-physics animated horizontal bar.
  */
 export function AnimatedProgressBar({
   percent,
   color,
   trackColor,
-  height = 6,
-  markerPercent,
-  markerColor,
+  height = 4,
 }: {
   percent: number;
   color: string;
   trackColor: string;
   height?: number;
-  markerPercent?: number;
-  markerColor?: string;
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
   const widthPct = useSharedValue(0);
 
   useEffect(() => {
     widthPct.value = withTiming(clamped, {
-      duration: 460,
+      duration: 420,
       easing: Easing.out(Easing.cubic),
     });
   }, [clamped, widthPct]);
@@ -208,32 +164,17 @@ export function AnimatedProgressBar({
   }));
 
   return (
-    <View
-      style={[
-        styles.barWrap,
-        { height: markerPercent != null ? height + 8 : height },
-      ]}>
-      <View style={[styles.barTrack, { height, backgroundColor: trackColor }]}>
-        <Animated.View
-          style={[styles.barFill, { backgroundColor: color }, fillStyle]}
-        />
-      </View>
-      {markerPercent != null && (
-        <View
-          style={[
-            styles.barMarker,
-            {
-              left: `${Math.max(2, Math.min(98, markerPercent))}%`,
-              height: height + 8,
-              backgroundColor: markerColor ?? '#FFFFFF',
-            },
-          ]}
-        />
-      )}
+    <View style={[styles.barTrack, { height, backgroundColor: trackColor }]}>
+      <Animated.View
+        style={[styles.barFill, { backgroundColor: color }, fillStyle]}
+      />
     </View>
   );
 }
 
+/**
+ * Deliberate typographic hierarchy: generous air above section titles, tight pairing below.
+ */
 export function SectionHeader({
   title,
   trailing,
@@ -297,37 +238,6 @@ export function HairlineSeparator({ insetLeft = 16 }: { insetLeft?: number }) {
         { backgroundColor: theme.separator, marginLeft: insetLeft },
       ]}
     />
-  );
-}
-
-export function IconBadge({
-  name,
-  color,
-  backgroundColor,
-  size = 32,
-  iconSize = 16,
-  round = false,
-}: {
-  name: SymbolViewProps['name'];
-  color: string;
-  backgroundColor: string;
-  size?: number;
-  iconSize?: number;
-  round?: boolean;
-}) {
-  return (
-    <View
-      style={[
-        styles.iconBadge,
-        {
-          width: size,
-          height: size,
-          borderRadius: round ? size / 2 : 8,
-          backgroundColor,
-        },
-      ]}>
-      <SymbolView name={name} tintColor={color} size={iconSize} />
-    </View>
   );
 }
 
@@ -498,10 +408,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  barWrap: {
-    position: 'relative',
-    justifyContent: 'center',
-  },
   barTrack: {
     borderRadius: 999,
     overflow: 'hidden',
@@ -510,29 +416,23 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 999,
   },
-  barMarker: {
-    position: 'absolute',
-    width: 2,
-    borderRadius: 1,
-    marginLeft: -1,
-  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
-    marginTop: 18,
-    marginBottom: 4,
+    marginTop: 22,
+    marginBottom: 8,
   },
   sectionHeaderCompact: {
     paddingHorizontal: 14,
-    marginTop: 16,
-    marginBottom: 2,
+    marginTop: 18,
+    marginBottom: 6,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.35,
+    fontSize: 18,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   sectionTitleCompact: {
     fontSize: 13,
@@ -543,18 +443,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     paddingHorizontal: 14,
-    marginTop: -2,
+    marginTop: 4,
   },
   groupedCard: {
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: 'hidden',
   },
   hairline: {
     height: StyleSheet.hairlineWidth,
-  },
-  iconBadge: {
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   segmentTrack: {
     flexDirection: 'row',
