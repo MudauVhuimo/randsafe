@@ -50,7 +50,7 @@ public class CsvImportService {
     private final CoachInsightCacheRepository coachCacheRepository;
     private final CategorisationService categorisationService;
     private final BalanceCalculator balanceCalculator;
-    private final RecurringDetector recurringDetector;
+    private final DataCleanupService dataCleanupService;
 
     public CsvImportService(
             List<BankStatementParser> parsers,
@@ -61,7 +61,7 @@ public class CsvImportService {
             CoachInsightCacheRepository coachCacheRepository,
             CategorisationService categorisationService,
             BalanceCalculator balanceCalculator,
-            RecurringDetector recurringDetector) {
+            DataCleanupService dataCleanupService) {
         this.parsersByBank = parsers.stream()
                 .collect(Collectors.toMap(p -> p.bankCode().toUpperCase(Locale.ROOT), Function.identity()));
         this.importBatchRepository = importBatchRepository;
@@ -71,7 +71,7 @@ public class CsvImportService {
         this.coachCacheRepository = coachCacheRepository;
         this.categorisationService = categorisationService;
         this.balanceCalculator = balanceCalculator;
-        this.recurringDetector = recurringDetector;
+        this.dataCleanupService = dataCleanupService;
     }
 
     @Transactional
@@ -164,7 +164,7 @@ public class CsvImportService {
         transactionRepository.flush();
 
         if (imported > 0 || reconciled > 0) {
-            recurringDetector.detectAndFlagRecurring();
+            dataCleanupService.cleanAfterImport();
             coachCacheRepository.deleteAll();
         }
 

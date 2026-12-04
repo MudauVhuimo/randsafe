@@ -6,7 +6,6 @@ import com.randsafe.domain.CategoryRule;
 import com.randsafe.domain.EntryType;
 import com.randsafe.domain.RuleMatchField;
 import com.randsafe.domain.RuleMatchType;
-import com.randsafe.domain.SpendingGroup;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CategoryRepository;
 import com.randsafe.repository.CategoryRuleRepository;
@@ -92,7 +91,9 @@ public class AiCategorisationService {
             Map.entry("CELL C", "data-airtime"),
             Map.entry("RAIN ", "data-airtime"),
             Map.entry("UBER ONE", "subscriptions"),
+            Map.entry("UBER *ONE", "subscriptions"),
             Map.entry("UBER PASS", "subscriptions"),
+            Map.entry("UBER *PASS", "subscriptions"),
             Map.entry("SPOTIFY", "subscriptions"),
             Map.entry("YOUTUBE", "subscriptions"),
             Map.entry("GOOGLE *YOUTUBE", "subscriptions"),
@@ -111,18 +112,20 @@ public class AiCategorisationService {
             Map.entry("CANVA", "subscriptions"),
             Map.entry("CHATGPT", "subscriptions"),
             Map.entry("OPENAI", "subscriptions"),
+            Map.entry("CLAUDE", "subscriptions"),
+            Map.entry("ANTHROPIC", "subscriptions"),
             Map.entry("PLAYSTATION", "entertainment"),
             Map.entry("STEAM", "entertainment"),
             Map.entry("STER-KINEKOR", "entertainment"),
             Map.entry("NU METRO", "entertainment"),
             Map.entry("VAN SCHAIK", "education"),
-            Map.entry("PNA ", "education"),
-            Map.entry("NSFAS", "income-allowance"));
+            Map.entry("PNA ", "education"));
 
     private final BankTransactionRepository txRepo;
     private final CategoryRepository categoryRepo;
     private final CategoryRuleRepository ruleRepo;
     private final CategorisationService categorisationService;
+    private final AllowanceDetector allowanceDetector;
     private final RecurringDetector recurringDetector;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
@@ -134,6 +137,7 @@ public class AiCategorisationService {
             CategoryRepository categoryRepo,
             CategoryRuleRepository ruleRepo,
             CategorisationService categorisationService,
+            AllowanceDetector allowanceDetector,
             RecurringDetector recurringDetector,
             ObjectMapper objectMapper,
             @Value("${randsafe.gemini.api-key:}") String geminiApiKey,
@@ -143,6 +147,7 @@ public class AiCategorisationService {
         this.categoryRepo = categoryRepo;
         this.ruleRepo = ruleRepo;
         this.categorisationService = categorisationService;
+        this.allowanceDetector = allowanceDetector;
         this.recurringDetector = recurringDetector;
         this.objectMapper = objectMapper;
         this.geminiApiKey = geminiApiKey == null ? "" : geminiApiKey.trim();
@@ -152,28 +157,45 @@ public class AiCategorisationService {
 
     @Transactional
     public AiOrganiseResponse organiseUncategorised() {
+        return runOrganise(true, false);
+    }
+
+    @Transactional
+    public AiOrganiseResponse organiseUncategorisedAutomatically(boolean allowRemoteAi) {
+        return runOrganise(allowRemoteAi, true);
+    }
+
+    private AiOrganiseResponse runOrganise(boolean allowRemoteAi, boolean onlyUncategorised) {
         List<BankTransaction> unlocked = txRepo.findByCategoryLockedFalse();
         Map<String, Category> bySlug = categoryRepo.findAll().stream()
                 .collect(Collectors.toMap(Category::getSlug, Function.identity()));
 
-        // Group unlocked expense & income transactions by sanitized merchant name
+        // Group unlocked expense merchants (skip INCOME and already-grouped Transfers & Lending
+        // so AllowanceDetector & P2P transfer detection remain the source of truth)
         Map<String, MerchantCandidate> byMerchant = new LinkedHashMap<>();
         for (BankTransaction tx : unlocked) {
-            if (tx.getEntryType() != EntryType.EXPENSE && tx.getEntryType() != EntryType.INCOME) {
+            if (tx.getEntryType() != EntryType.EXPENSE) {
+                continue;
+            }
+            String currentSlug = tx.getCategory().getSlug();
+            if ("reimbursements".equals(currentSlug)) {
+                continue;
+            }
+            if (onlyUncategorised && !"other".equals(currentSlug)) {
                 continue;
             }
             String merchant = sanitizeMerchant(tx.getDescription());
             if (merchant.length() < 3) {
                 continue;
             }
-            String key = tx.getEntryType().name() + "::" + merchant.toUpperCase(Locale.ROOT);
+            String key = merchant.toUpperCase(Locale.ROOT);
             MerchantCandidate existing = byMerchant.get(key);
             if (existing == null) {
                 byMerchant.put(key, new MerchantCandidate(
                         merchant,
                         tx.getEntryType(),
                         tx.getBankCategory() == null ? "" : tx.getBankCategory(),
-                        tx.getCategory().getSlug(),
+                        currentSlug,
                         1,
                         Math.abs(tx.getAmountCents())));
             } else {
@@ -181,7 +203,6 @@ public class AiCategorisationService {
             }
         }
 
-        // Prioritise "other" and highest-frequency / highest-value unlocked merchants
         List<MerchantCandidate> candidates = byMerchant.values().stream()
                 .sorted(Comparator
                         .comparing((MerchantCandidate m) -> !"other".equals(m.currentSlug()))
@@ -191,6 +212,8 @@ public class AiCategorisationService {
                 .toList();
 
         if (candidates.isEmpty()) {
+            allowanceDetector.detectAndClassifyIncome();
+            recurringDetector.detectAndFlagRecurring();
             return new AiOrganiseResponse("LOCAL_HEURISTIC", "sa-rules-v1", 0, 0, 0, List.of());
         }
 
@@ -198,7 +221,7 @@ public class AiCategorisationService {
         String modelUsed;
         List<AiSuggestion> suggestions;
 
-        if (!geminiApiKey.isBlank()) {
+        if (allowRemoteAi && !geminiApiKey.isBlank()) {
             List<AiSuggestion> aiResult = callGemini(candidates);
             if (aiResult != null) {
                 provider = "GEMINI_FREE_TIER";
@@ -232,20 +255,17 @@ public class AiCategorisationService {
             if (s.confidence() < MIN_CONFIDENCE || s.merchant() == null || s.categorySlug() == null) {
                 continue;
             }
-            Category target = bySlug.get(s.categorySlug().trim().toLowerCase(Locale.ROOT));
+            String targetSlug = s.categorySlug().trim().toLowerCase(Locale.ROOT);
+            if ("income-allowance".equals(targetSlug) || "savings-transfers".equals(targetSlug)) {
+                continue;
+            }
+            Category target = bySlug.get(targetSlug);
             MerchantCandidate cand = candidateByNameUpper.get(s.merchant().trim().toUpperCase(Locale.ROOT));
             if (target == null || cand == null) {
                 continue;
             }
             if (target.getSlug().equals(cand.currentSlug())) {
                 continue;
-            }
-            // Enforce directional safety: INCOME rules may only map to INCOME / PASS_THROUGH / SAVINGS_TRANSFER
-            if (cand.entryType() == EntryType.INCOME) {
-                SpendingGroup g = target.getSpendingGroup();
-                if (g != SpendingGroup.INCOME && g != SpendingGroup.PASS_THROUGH && g != SpendingGroup.SAVINGS_TRANSFER) {
-                    continue;
-                }
             }
 
             String upperPattern = cand.merchant().toUpperCase(Locale.ROOT);
@@ -271,6 +291,7 @@ public class AiCategorisationService {
         }
 
         ReapplyRulesResponse reapply = categorisationService.reapplyRulesToUnlockedTransactions();
+        int incomeUpdated = allowanceDetector.detectAndClassifyIncome();
         recurringDetector.detectAndFlagRecurring();
 
         return new AiOrganiseResponse(
@@ -278,7 +299,7 @@ public class AiCategorisationService {
                 modelUsed,
                 candidates.size(),
                 rulesCreated,
-                reapply.updatedTransactions(),
+                reapply.updatedTransactions() + incomeUpdated,
                 changes);
     }
 
@@ -287,7 +308,6 @@ public class AiCategorisationService {
             List<Map<String, Object>> payload = candidates.stream()
                     .map(c -> Map.<String, Object>of(
                             "merchant", c.merchant(),
-                            "direction", c.entryType().name(),
                             "bankHint", c.bankCategory(),
                             "currentSlug", c.currentSlug(),
                             "count", c.count()))
@@ -295,24 +315,23 @@ public class AiCategorisationService {
 
             String itemsJson = objectMapper.writeValueAsString(payload);
             String prompt = """
-                    You organise South African Capitec bank merchants into Randsafe budget categories.
+                    You organise South African Capitec bank expense merchants into Randsafe budget categories.
                     Valid categorySlug values:
-                    - groceries (supermarkets, food staples: Checkers, Pick n Pay, Shoprite, Woolworths, Spar, Boxer)
-                    - takeaways-dining (fast food, restaurants, coffee, Uber Eats, Mr D, KFC, Debonairs, Steers)
+                    - groceries (supermarkets, food staples: Checkers, Pick n Pay, Shoprite, Woolworths, Spar, Boxer, Usave)
+                    - takeaways-dining (fast food, restaurants, coffee, Uber Eats, Mr D, KFC, Debonairs, Steers, Nandos)
                     - transport (fuel, Uber/Bolt rides, Gautrain, taxis, parking)
                     - data-airtime (Vodacom, MTN, Telkom, Cell C, Rain, airtime/data bundles)
-                    - subscriptions (Netflix, Spotify, Apple, YouTube, Disney, Showmax, cloud/app memberships)
+                    - subscriptions (ONLY genuine recurring digital/software/streaming memberships: Netflix, Spotify, YouTube, Google One, Google Gemini, Uber One, Apple iCloud, Showmax, Disney+, ChatGPT, Canva. NEVER fast food, retail, or one-off payments!)
                     - education (university fees, textbooks, stationery, PNA, Van Schaik)
-                    - shopping-personal (clothing, pharmacy, Clicks, Dis-Chem, Takealot, toiletries, electronics)
+                    - shopping-personal (clothing, pharmacy, Clicks, Dis-Chem, Takealot, toiletries, electronics, barbers)
                     - entertainment (movies, gaming, Steam, PlayStation, events, betting)
                     - cash-withdrawal (ATM withdrawals, cash at till)
-                    - reimbursements (peer-to-peer transfers to/from friends, PayShap repayments, pass-through money)
-                    - income-allowance (allowance, salary, bursary, NSFAS)
+                    - reimbursements (person-to-person transfers, PayShap to individuals, lending to friends)
                     - other (genuinely ambiguous merchants)
 
                     Rules:
-                    - For direction="INCOME", ONLY choose "income-allowance" or "reimbursements". Keep allowance/salary as "income-allowance".
-                    - Only suggest a change when confident (>= 0.75). Leave ambiguous person names alone unless clearly a peer repayment.
+                    - Only suggest a change when confident (>= 0.78).
+                    - NEVER put food/retail shops into "subscriptions".
                     - Return STRICT JSON array of objects: [{"merchant": string, "categorySlug": string, "confidence": number, "reason": string}]
                     - Only include entries whose categorySlug differs from currentSlug.
 

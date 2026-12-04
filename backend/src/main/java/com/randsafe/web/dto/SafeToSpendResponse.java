@@ -66,6 +66,7 @@ public record SafeToSpendResponse(
 
     public record SubscriptionScheduleItem(
             String merchant,
+            String searchKeyword,
             long expectedAmountCents,
             int typicalDayOfMonth,
             LocalDate dueDateInCycle,

@@ -15,3 +15,5 @@ spring:
 
 randsafe:
   api-key: ""
+  gemini:
+    api-key: ""

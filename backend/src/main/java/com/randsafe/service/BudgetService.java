@@ -236,7 +236,7 @@ public class BudgetService {
                 .sum();
 
         PaydayActionPlan paydayPlan = buildPaydayPlan(
-                cycle, settings, incomeCents, autoSaveTargetCents, scheduledMonthlySubsCents);
+                incomeCents, autoSaveTargetCents, scheduledMonthlySubsCents);
 
         List<EnvelopeProgress> envelopes = envelopeRepo.findByCycleKeyOrderByIdAsc(cycle.cycleKey()).stream()
                 .map(env -> toEnvelopeProgress(env, spentByCategoryId.getOrDefault(env.getCategory().getId(), 0L)))
@@ -323,14 +323,11 @@ public class BudgetService {
     }
 
     private PaydayActionPlan buildPaydayPlan(
-            PaydayCycle currentCycle,
-            BudgetSettings settings,
             long incomeCents,
             long autoSaveTargetCents,
             long scheduledSubsCents) {
-        long recurringCents = Math.max(scheduledSubsCents, estimateMonthlyRecurringCents(currentCycle, settings));
         long availableAfterSave = Math.max(0L, incomeCents - autoSaveTargetCents);
-        long keepOnCardCents = Math.min(availableAfterSave, recurringCents + DEFAULT_CARD_BUFFER_CENTS);
+        long keepOnCardCents = Math.min(availableAfterSave, scheduledSubsCents + DEFAULT_CARD_BUFFER_CENTS);
         long withdrawAsCashCents = Math.max(0L, availableAfterSave - keepOnCardCents);
 
         String summary = String.format(
@@ -341,7 +338,7 @@ public class BudgetService {
                 autoSaveTargetCents,
                 keepOnCardCents,
                 withdrawAsCashCents,
-                recurringCents,
+                scheduledSubsCents,
                 DEFAULT_CARD_BUFFER_CENTS,
                 summary);
     }
@@ -351,47 +348,68 @@ public class BudgetService {
             BudgetSettings settings,
             List<BankTransaction> currentCycleTxs,
             LocalDate today) {
-        Set<String> paidMerchants = new HashSet<>();
+        // Determine the active 45-day recency anchor:
+        // - For past cycles, anchor at cycleEnd
+        // - For the live cycle, anchor at the latest imported transaction date (or today if current)
+        LocalDate latestTxDate = txRepo.findFirstByOrderByTransactionAtDesc()
+                .map(tx -> tx.getTransactionAt().toLocalDate())
+                .orElse(today);
+        LocalDate activeAnchor;
+        if (currentCycle.endDateInclusive().isBefore(today)) {
+            activeAnchor = currentCycle.endDateInclusive();
+        } else if (latestTxDate.isBefore(today)) {
+            activeAnchor = latestTxDate;
+        } else {
+            activeAnchor = today;
+        }
+        LocalDate activeCutoff = activeAnchor.minusDays(45);
+
+        Set<String> paidBrands = new HashSet<>();
         for (BankTransaction tx : currentCycleTxs) {
-            if (isSubscriptionOrRecurring(tx)) {
-                paidMerchants.add(AiCategorisationService.sanitizeMerchant(tx.getDescription())
-                        .toUpperCase(Locale.ROOT));
+            if (isConfirmedDigitalSubscription(tx)) {
+                String canonical = RecurringDetector.canonicalSubscriptionName(
+                        tx.getDescription(), tx.getOriginalDescription());
+                paidBrands.add(canonical.toUpperCase(Locale.ROOT));
             }
         }
 
-        // Look across current + up to 5 prior cycles to discover every recurring subscription & its usual billing day
-        YearMonth ym = YearMonth.parse(currentCycle.cycleKey());
-        Map<String, BankTransaction> latestByMerchant = new LinkedHashMap<>();
+        // Strict 45-day active window: only confirmed digital subscriptions billed within the last 45 days
+        LocalDateTime windowStart = activeCutoff.atStartOfDay();
+        LocalDateTime windowEnd = currentCycle.nextPayday().atStartOfDay();
+        List<BankTransaction> recentWindowTxs =
+                txRepo.findByTransactionAtBetweenOrderByTransactionAtDesc(windowStart, windowEnd);
 
-        for (int i = 0; i < 6; i++) {
-            PaydayCycle c = cycleCalculator.cycleForMonth(ym.minusMonths(i), settings);
-            List<BankTransaction> txs = (i == 0) ? currentCycleTxs : fetchTransactionsForCycle(c);
-            for (BankTransaction tx : txs) {
-                if (!isSubscriptionOrRecurring(tx)) {
-                    continue;
-                }
-                String clean = AiCategorisationService.sanitizeMerchant(tx.getDescription());
-                if (clean.length() < 2) {
-                    continue;
-                }
-                String key = clean.toUpperCase(Locale.ROOT);
-                latestByMerchant.putIfAbsent(key, tx);
+        Map<String, BankTransaction> latestByBrand = new LinkedHashMap<>();
+        for (BankTransaction tx : recentWindowTxs) {
+            if (!isConfirmedDigitalSubscription(tx)) {
+                continue;
             }
+            String canonical = RecurringDetector.canonicalSubscriptionName(
+                    tx.getDescription(), tx.getOriginalDescription());
+            if (canonical.length() < 2) {
+                continue;
+            }
+            String key = canonical.toUpperCase(Locale.ROOT);
+            latestByBrand.putIfAbsent(key, tx);
         }
 
         List<SubscriptionScheduleItem> schedule = new ArrayList<>();
-        for (Map.Entry<String, BankTransaction> entry : latestByMerchant.entrySet()) {
+        for (Map.Entry<String, BankTransaction> entry : latestByBrand.entrySet()) {
             String key = entry.getKey();
             BankTransaction latest = entry.getValue();
-            String displayName = AiCategorisationService.sanitizeMerchant(latest.getDescription());
+            String displayName = RecurringDetector.canonicalSubscriptionName(
+                    latest.getDescription(), latest.getOriginalDescription());
+            String searchKeyword = RecurringDetector.subscriptionSearchKeyword(
+                    latest.getDescription(), latest.getOriginalDescription());
             int typicalDay = latest.getTransactionAt().getDayOfMonth();
             LocalDate dueInCycle = mapDayIntoCycle(currentCycle, typicalDay);
             long daysAfterPayday = Math.max(0L, ChronoUnit.DAYS.between(currentCycle.startDate(), dueInCycle));
             long daysUntilDue = ChronoUnit.DAYS.between(today, dueInCycle);
-            boolean paid = paidMerchants.contains(key);
+            boolean paid = paidBrands.contains(key);
 
             schedule.add(new SubscriptionScheduleItem(
                     displayName,
+                    searchKeyword,
                     Math.abs(latest.getAmountCents()),
                     typicalDay,
                     dueInCycle,
@@ -405,9 +423,10 @@ public class BudgetService {
         return schedule;
     }
 
-    private boolean isSubscriptionOrRecurring(BankTransaction tx) {
+    private boolean isConfirmedDigitalSubscription(BankTransaction tx) {
         return tx.getAmountCents() < 0
-                && (tx.isRecurring() || "subscriptions".equals(tx.getCategory().getSlug()));
+                && tx.isRecurring()
+                && "subscriptions".equals(tx.getCategory().getSlug());
     }
 
     private LocalDate mapDayIntoCycle(PaydayCycle cycle, int dayOfMonth) {
@@ -424,28 +443,6 @@ public class BudgetService {
             return candidateInEndMonth;
         }
         return cycle.startDate();
-    }
-
-    private long estimateMonthlyRecurringCents(PaydayCycle currentCycle, BudgetSettings settings) {
-        YearMonth ym = YearMonth.parse(currentCycle.cycleKey());
-        long total = 0L;
-        int cyclesWithData = 0;
-
-        for (int i = 0; i < 3; i++) {
-            PaydayCycle c = cycleCalculator.cycleForMonth(ym.minusMonths(i), settings);
-            List<BankTransaction> txs = fetchTransactionsForCycle(c);
-            if (txs.isEmpty()) {
-                continue;
-            }
-            long rec = txs.stream()
-                    .filter(tx -> tx.isRecurring() && tx.getAmountCents() < 0)
-                    .mapToLong(tx -> Math.abs(tx.getAmountCents()))
-                    .sum();
-            total += rec;
-            cyclesWithData++;
-        }
-
-        return cyclesWithData > 0 ? total / cyclesWithData : 0L;
     }
 
     private EnvelopeProgress toEnvelopeProgress(BudgetEnvelope env, long spentCents) {

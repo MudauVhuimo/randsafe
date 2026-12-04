@@ -35,16 +35,19 @@ public class TransactionService {
     private final BankTransactionRepository txRepo;
     private final CategoryRepository categoryRepo;
     private final CategorisationService categorisationService;
+    private final RecurringDetector recurringDetector;
     private final CoachInsightCacheRepository coachCache;
 
     public TransactionService(
             BankTransactionRepository txRepo,
             CategoryRepository categoryRepo,
             CategorisationService categorisationService,
+            RecurringDetector recurringDetector,
             CoachInsightCacheRepository coachCache) {
         this.txRepo = txRepo;
         this.categoryRepo = categoryRepo;
         this.categorisationService = categorisationService;
+        this.recurringDetector = recurringDetector;
         this.coachCache = coachCache;
     }
 
@@ -122,9 +125,7 @@ public class TransactionService {
                 .orElseThrow(() -> new NoSuchElementException("Category not found: " + req.categoryId()));
 
         tx.setCategory(target, true);
-        if ("subscriptions".equals(target.getSlug())) {
-            tx.markRecurring(true);
-        }
+        tx.markRecurring("subscriptions".equals(target.getSlug()) && tx.getAmountCents() < 0);
         txRepo.save(tx);
         coachCache.deleteAll();
 
@@ -136,6 +137,7 @@ public class TransactionService {
                 categorisationService.createRule(new UpsertRuleRequest(
                         target.getId(), RuleMatchField.ANY, RuleMatchType.CONTAINS, pattern, 10, true));
                 categorisationService.reapplyRulesToUnlockedTransactions();
+                recurringDetector.detectAndFlagRecurring();
             }
         }
         return TransactionDto.from(tx);

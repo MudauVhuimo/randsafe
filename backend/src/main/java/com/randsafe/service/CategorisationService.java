@@ -16,8 +16,10 @@ import com.randsafe.web.dto.ReapplyRulesResponse;
 import com.randsafe.web.dto.UpsertRuleRequest;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -27,6 +29,60 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CategorisationService {
+
+    private static final Set<String> RETAIL_BANK_CATEGORIES = Set.of(
+            "groceries",
+            "takeaways",
+            "restaurants",
+            "food",
+            "fuel",
+            "public transport",
+            "other transport",
+            "transport",
+            "cellphone",
+            "internet",
+            "telephone",
+            "communication",
+            "digital subscriptions",
+            "education",
+            "clothing & shoes",
+            "online store",
+            "furniture & appliances",
+            "home maintenance",
+            "movies",
+            "software/games",
+            "betting/lottery",
+            "holiday",
+            "entertainment",
+            "cash withdrawal",
+            "cash",
+            "fees");
+
+    private static final List<String> OUTGOING_P2P_MARKERS = List.of(
+            "BANKING APP PAYMENT",
+            "BANKING APP IMMEDIATE",
+            "IMMEDIATE PAYMENT",
+            "PAYSHAP",
+            "SEND CASH",
+            "CASH SENT",
+            "BANKING APP CASH",
+            "CAPITEC TO CAPITEC",
+            "CELLPHONE PAYMENT",
+            "EFT PAYMENT",
+            "PAYMENT TO:");
+
+    private static final List<String> NON_P2P_GUARDS = List.of(
+            "(CARD ",
+            "POS PURCHASE",
+            "CARD PURCHASE",
+            "ONLINE PURCHASE",
+            "ATM ",
+            "RENT",
+            "RESIDENCE",
+            "UNIVERSITY",
+            "TUITION",
+            "ELECTRICITY",
+            "PREPAID");
 
     private final CategoryRepository categories;
     private final CategoryRuleRepository rules;
@@ -126,6 +182,19 @@ public class CategorisationService {
         return new ReapplyRulesResponse(unlocked.size(), changed);
     }
 
+    public boolean matchesAnyIncomeRule(BankTransaction tx, List<CategoryRule> activeRules) {
+        for (CategoryRule rule : activeRules) {
+            SpendingGroup targetGroup = rule.getCategory().getSpendingGroup();
+            boolean allowedForIncome = targetGroup == SpendingGroup.INCOME
+                    || targetGroup == SpendingGroup.PASS_THROUGH
+                    || targetGroup == SpendingGroup.SAVINGS_TRANSFER;
+            if (allowedForIncome && matcher.matches(rule, tx.getDescription(), tx.getOriginalDescription())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Category resolve(
             EntryType type,
             String desc,
@@ -156,8 +225,37 @@ public class CategorisationService {
                 return rule.getCategory();
             }
         }
+        // Auto-group outgoing Capitec / PayShap person-to-person transfers into Transfers & Lending (PASS_THROUGH)
+        if (isOutgoingPeerTransfer(desc, origDesc, bankCat, bankParentCat)) {
+            Category transfers = bySlug.get("reimbursements");
+            if (transfers != null) {
+                return transfers;
+            }
+        }
         String slug = fallbackMapper.resolveFallbackSlug(type, bankCat, bankParentCat);
         return bySlug.getOrDefault(slug, bySlug.get("other"));
+    }
+
+    public static boolean isOutgoingPeerTransfer(
+            String desc, String origDesc, String bankCat, String bankParentCat) {
+        String catLower = bankCat == null ? "" : bankCat.trim().toLowerCase(Locale.ROOT);
+        String parentLower = bankParentCat == null ? "" : bankParentCat.trim().toLowerCase(Locale.ROOT);
+        if (RETAIL_BANK_CATEGORIES.contains(catLower) || RETAIL_BANK_CATEGORIES.contains(parentLower)) {
+            return false;
+        }
+        String combined = ((desc == null ? "" : desc) + " " + (origDesc == null ? "" : origDesc))
+                .toUpperCase(Locale.ROOT);
+        for (String guard : NON_P2P_GUARDS) {
+            if (combined.contains(guard)) {
+                return false;
+            }
+        }
+        for (String marker : OUTGOING_P2P_MARKERS) {
+            if (combined.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Category requireCategory(Long categoryId) {

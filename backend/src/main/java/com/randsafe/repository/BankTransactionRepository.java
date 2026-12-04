@@ -21,6 +21,8 @@ public interface BankTransactionRepository
     List<BankTransaction> findByTransactionAtBetweenOrderByTransactionAtDesc(
             LocalDateTime startInclusive, LocalDateTime endExclusive);
 
+    Optional<BankTransaction> findFirstByOrderByTransactionAtDesc();
+
     Optional<BankTransaction> findFirstByBalanceAfterCentsIsNotNullOrderByTransactionAtDesc();
 
     List<BankTransaction> findTop10ByBalanceAfterCentsIsNotNullOrderByTransactionAtDesc();

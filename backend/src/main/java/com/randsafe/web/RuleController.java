@@ -2,6 +2,7 @@ package com.randsafe.web;
 
 import com.randsafe.service.AiCategorisationService;
 import com.randsafe.service.CategorisationService;
+import com.randsafe.service.DataCleanupService;
 import com.randsafe.web.dto.AiOrganiseResponse;
 import com.randsafe.web.dto.CategoryRuleDto;
 import com.randsafe.web.dto.ReapplyRulesResponse;
@@ -25,12 +26,15 @@ public class RuleController {
 
     private final CategorisationService categorisation;
     private final AiCategorisationService aiCategorisation;
+    private final DataCleanupService dataCleanup;
 
     public RuleController(
             CategorisationService categorisation,
-            AiCategorisationService aiCategorisation) {
+            AiCategorisationService aiCategorisation,
+            DataCleanupService dataCleanup) {
         this.categorisation = categorisation;
         this.aiCategorisation = aiCategorisation;
+        this.dataCleanup = dataCleanup;
     }
 
     @GetMapping
@@ -57,7 +61,7 @@ public class RuleController {
 
     @PostMapping("/reapply")
     public ReapplyRulesResponse reapplyAll() {
-        return categorisation.reapplyRulesToUnlockedTransactions();
+        return dataCleanup.reapplyAllClean();
     }
 
     @PostMapping("/ai-organise")
