@@ -2,20 +2,30 @@ import { useColorScheme } from 'react-native';
 
 export interface AppTheme {
   isDark: boolean;
-  // iOS System Surfaces
+  // Randsafe Adaptive Apple Surfaces
   groupedBg: string;
   surface: string;
   surfaceSecondary: string;
   surfaceTertiary: string;
   separator: string;
+  // Bespoke Randsafe Vault Card (Signature Brand Artifact)
+  vaultBg: string;
+  vaultSurface: string;
+  vaultBorder: string;
+  vaultText: string;
+  vaultSecondary: string;
+  vaultGold: string;
+  vaultTrack: string;
   // iOS Label Hierarchy
   label: string;
   secondaryLabel: string;
   tertiaryLabel: string;
-  // Signature Tint & Semantic System Colors (Zero violet/neon)
+  // Reserve Pine Signature Tint + Semantic System Colors
   tint: string;
   tintSoft: string;
   onTint: string;
+  gold: string;
+  goldSoft: string;
   positive: string;
   positiveSoft: string;
   warning: string;
@@ -24,7 +34,6 @@ export interface AppTheme {
   destructiveSoft: string;
   blue: string;
   blueSoft: string;
-  // Subtle elevation shadow for Light Mode grouped surfaces
   cardShadow: {
     shadowColor: string;
     shadowOpacity: number;
@@ -36,68 +45,90 @@ export interface AppTheme {
 
 export const LightThemeColors: AppTheme = {
   isDark: false,
-  groupedBg: '#F2F2F7',
+  groupedBg: '#F4F5F2',
   surface: '#FFFFFF',
-  surfaceSecondary: '#E5E5EA',
-  surfaceTertiary: '#EFEFF4',
-  separator: 'rgba(60, 60, 67, 0.14)',
+  surfaceSecondary: '#E7E9E4',
+  surfaceTertiary: '#EFF1EC',
+  separator: 'rgba(28, 36, 31, 0.11)',
 
-  label: '#000000',
-  secondaryLabel: 'rgba(60, 60, 67, 0.65)',
-  tertiaryLabel: 'rgba(60, 60, 67, 0.42)',
+  vaultBg: '#0E3427',
+  vaultSurface: 'rgba(255, 255, 255, 0.08)',
+  vaultBorder: 'rgba(216, 179, 102, 0.30)',
+  vaultText: '#F7F8F5',
+  vaultSecondary: 'rgba(247, 248, 245, 0.68)',
+  vaultGold: '#E1BD6E',
+  vaultTrack: 'rgba(255, 255, 255, 0.16)',
 
-  tint: '#1B7F4B',
-  tintSoft: 'rgba(27, 127, 75, 0.11)',
+  label: '#111613',
+  secondaryLabel: 'rgba(17, 22, 19, 0.62)',
+  tertiaryLabel: 'rgba(17, 22, 19, 0.40)',
+
+  tint: '#0F5C40',
+  tintSoft: 'rgba(15, 92, 64, 0.10)',
   onTint: '#FFFFFF',
 
-  positive: '#248A3D',
-  positiveSoft: 'rgba(36, 138, 61, 0.12)',
+  gold: '#A67B28',
+  goldSoft: 'rgba(166, 123, 40, 0.12)',
 
-  warning: '#C97A00',
-  warningSoft: 'rgba(255, 149, 0, 0.14)',
+  positive: '#177A48',
+  positiveSoft: 'rgba(23, 122, 72, 0.11)',
 
-  destructive: '#D70015',
-  destructiveSoft: 'rgba(255, 59, 48, 0.11)',
+  warning: '#B96B00',
+  warningSoft: 'rgba(217, 119, 6, 0.13)',
 
-  blue: '#007AFF',
-  blueSoft: 'rgba(0, 122, 255, 0.11)',
+  destructive: '#C8232C',
+  destructiveSoft: 'rgba(200, 35, 44, 0.10)',
+
+  blue: '#1E6091',
+  blueSoft: 'rgba(30, 96, 145, 0.11)',
 
   cardShadow: {
-    shadowColor: '#000000',
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    shadowColor: '#0E241C',
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
 };
 
 export const DarkThemeColors: AppTheme = {
   isDark: true,
   groupedBg: '#000000',
-  surface: '#1C1C1E',
-  surfaceSecondary: '#2C2C2E',
-  surfaceTertiary: '#3A3A3C',
-  separator: 'rgba(84, 84, 88, 0.55)',
+  surface: '#161917',
+  surfaceSecondary: '#242926',
+  surfaceTertiary: '#2E3430',
+  separator: 'rgba(218, 232, 223, 0.14)',
 
-  label: '#FFFFFF',
-  secondaryLabel: 'rgba(235, 235, 245, 0.65)',
-  tertiaryLabel: 'rgba(235, 235, 245, 0.38)',
+  vaultBg: '#0D261D',
+  vaultSurface: 'rgba(255, 255, 255, 0.06)',
+  vaultBorder: 'rgba(225, 189, 110, 0.28)',
+  vaultText: '#F6F8F6',
+  vaultSecondary: 'rgba(246, 248, 246, 0.66)',
+  vaultGold: '#E4C072',
+  vaultTrack: 'rgba(255, 255, 255, 0.14)',
 
-  tint: '#30D158',
-  tintSoft: 'rgba(48, 209, 88, 0.15)',
-  onTint: '#00210B',
+  label: '#F5F7F5',
+  secondaryLabel: 'rgba(235, 242, 237, 0.64)',
+  tertiaryLabel: 'rgba(235, 242, 237, 0.38)',
 
-  positive: '#30D158',
-  positiveSoft: 'rgba(48, 209, 88, 0.15)',
+  tint: '#34D17A',
+  tintSoft: 'rgba(52, 209, 122, 0.15)',
+  onTint: '#042212',
 
-  warning: '#FF9F0A',
-  warningSoft: 'rgba(255, 159, 10, 0.16)',
+  gold: '#E4C072',
+  goldSoft: 'rgba(228, 192, 114, 0.15)',
 
-  destructive: '#FF453A',
-  destructiveSoft: 'rgba(255, 69, 58, 0.16)',
+  positive: '#34D17A',
+  positiveSoft: 'rgba(52, 209, 122, 0.15)',
 
-  blue: '#0A84FF',
-  blueSoft: 'rgba(10, 132, 255, 0.16)',
+  warning: '#FFAC33',
+  warningSoft: 'rgba(255, 172, 51, 0.16)',
+
+  destructive: '#FF5A52',
+  destructiveSoft: 'rgba(255, 90, 82, 0.16)',
+
+  blue: '#4EA3E8',
+  blueSoft: 'rgba(78, 163, 232, 0.16)',
 
   cardShadow: {
     shadowColor: '#000000',

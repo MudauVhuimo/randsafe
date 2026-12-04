@@ -1,13 +1,13 @@
 import { SymbolView } from 'expo-symbols';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  SectionList,
   StyleSheet,
   Switch,
   Text,
@@ -17,23 +17,36 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  aiOrganiseCategories,
+  getSafeToSpend,
   listCategories,
   listTransactions,
   recategoriseTransaction,
 } from '@/src/api/client';
-import type { CategoryDto, EntryType, TransactionDto } from '@/src/api/types';
+import type {
+  AiOrganiseResponse,
+  CategoryDto,
+  EntryType,
+  TransactionDto,
+  TransactionSort,
+} from '@/src/api/types';
 import {
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
   hapticSuccess,
+  LiquidGlassSurface,
   SheetHeader,
 } from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import {
+  cycleDateBounds,
+  formatCycleLabel,
   formatDateTime,
+  formatDayHeading,
   formatZar,
+  shiftCycleKey,
   suggestRulePattern,
 } from '@/src/utils/format';
 
@@ -47,7 +60,20 @@ const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
   { key: 'RECURRING', label: 'Recurring' },
 ];
 
-export default function TransactionsScreen() {
+const SORT_OPTIONS: { value: TransactionSort; label: string }[] = [
+  { value: 'date_desc', label: 'Newest first' },
+  { value: 'date_asc', label: 'Oldest first' },
+  { value: 'amount_asc', label: 'Largest spend' },
+  { value: 'amount_desc', label: 'Largest income' },
+];
+
+interface DaySection {
+  title: string;
+  dateKey: string;
+  data: TransactionDto[];
+}
+
+export default function ActivityScreen() {
   const theme = useTheme();
   const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
     useAppConfig();
@@ -58,12 +84,22 @@ export default function TransactionsScreen() {
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
 
+  // Month-by-month filter + sort state
+  const [activeCycleKey, setActiveCycleKey] = useState<string | null>(null);
+  const [defaultCycleKey, setDefaultCycleKey] = useState<string>('');
+  const [sortBy, setSortBy] = useState<TransactionSort>('date_desc');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     null
   );
+
+  // Sheets
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
+  const [sortPickerOpen, setSortPickerOpen] = useState(false);
+  const [aiOrganising, setAiOrganising] = useState(false);
+  const [aiSummary, setAiSummary] = useState<AiOrganiseResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -77,7 +113,6 @@ export default function TransactionsScreen() {
   const [rulePattern, setRulePattern] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Live debounced iOS search
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchInput), 280);
     return () => clearTimeout(t);
@@ -87,6 +122,11 @@ export default function TransactionsScreen() {
     if (!isHydrated) return;
     void listCategories(apiConfig)
       .then(setCategories)
+      .catch(() => {});
+    void getSafeToSpend(apiConfig)
+      .then((d) => {
+        setDefaultCycleKey(d.cycleKey);
+      })
       .catch(() => {});
   }, [apiConfig, isHydrated, dataVersion]);
 
@@ -106,14 +146,19 @@ export default function TransactionsScreen() {
               ? 'INCOME'
               : null;
 
+        const bounds = activeCycleKey ? cycleDateBounds(activeCycleKey) : null;
+
         const res = await listTransactions(apiConfig, {
+          from: bounds?.from,
+          to: bounds?.to,
           search: debouncedSearch,
           categoryId: selectedCategoryId,
           entryType,
           pendingOnly: quickFilter === 'PENDING',
           recurringOnly: quickFilter === 'RECURRING',
+          sort: sortBy,
           page: targetPage,
-          size: 30,
+          size: 40,
         });
 
         setPage(res.page);
@@ -132,12 +177,53 @@ export default function TransactionsScreen() {
         setRefreshing(false);
       }
     },
-    [apiConfig, isHydrated, quickFilter, selectedCategoryId, debouncedSearch]
+    [
+      apiConfig,
+      isHydrated,
+      activeCycleKey,
+      quickFilter,
+      selectedCategoryId,
+      debouncedSearch,
+      sortBy,
+    ]
   );
 
   useEffect(() => {
     void fetchPage(0, 'replace');
   }, [fetchPage, dataVersion]);
+
+  // Date-grouped sections (Apple Card style) when sorted by date; single clean group when sorted by amount
+  const sections = useMemo<DaySection[]>(() => {
+    if (sortBy === 'amount_asc' || sortBy === 'amount_desc') {
+      if (items.length === 0) return [];
+      return [
+        {
+          title:
+            sortBy === 'amount_asc'
+              ? 'Sorted by largest spend'
+              : 'Sorted by largest income',
+          dateKey: 'amount',
+          data: items,
+        },
+      ];
+    }
+    const groups = new Map<string, TransactionDto[]>();
+    for (const tx of items) {
+      const key = tx.transactionAt.slice(0, 10);
+      const list = groups.get(key);
+      if (list) list.push(tx);
+      else groups.set(key, [tx]);
+    }
+    return Array.from(groups.entries()).map(([dateKey, data]) => ({
+      title: formatDayHeading(dateKey),
+      dateKey,
+      data,
+    }));
+  }, [items, sortBy]);
+
+  const activeCategory = categories.find((c) => c.id === selectedCategoryId);
+  const activeSortLabel =
+    SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort';
 
   function openRecategorise(tx: TransactionDto) {
     hapticSelection();
@@ -171,26 +257,182 @@ export default function TransactionsScreen() {
     }
   }
 
+  async function handleAiOrganise() {
+    setAiOrganising(true);
+    setError(null);
+    try {
+      const res = await aiOrganiseCategories(apiConfig);
+      setAiSummary(res);
+      hapticSuccess();
+      bumpDataVersion();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to organise categories'
+      );
+    } finally {
+      setAiOrganising(false);
+    }
+  }
+
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
       edges={['top']}>
-      {/* Header + Native iOS Search Bar */}
       <View style={styles.topSection}>
+        {/* Title + 1-Tap AI Organise Button */}
         <View style={styles.titleRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Activity
           </Text>
+          <LiquidGlassSurface
+            style={{ borderRadius: 999, overflow: 'hidden' }}
+            fallbackBg={theme.tintSoft}>
+            <Pressable
+              onPress={handleAiOrganise}
+              disabled={aiOrganising}
+              style={({ pressed }) => [
+                styles.aiPill,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}>
+              {aiOrganising ? (
+                <ActivityIndicator size="small" color={theme.tint} />
+              ) : (
+                <>
+                  <SymbolView
+                    name={{
+                      ios: 'sparkles',
+                      android: 'auto_awesome',
+                      web: 'auto_awesome',
+                    }}
+                    tintColor={theme.tint}
+                    size={14}
+                  />
+                  <Text style={[styles.aiPillText, { color: theme.tint }]}>
+                    AI Organise
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </LiquidGlassSurface>
+        </View>
+
+        {/* Month-by-Month Cycle Switcher + Total Count */}
+        <View style={styles.monthBar}>
+          <View style={styles.monthControls}>
+            <Pressable
+              onPress={() => {
+                hapticSelection();
+                setActiveCycleKey(
+                  activeCycleKey ? null : defaultCycleKey || '2026-11'
+                );
+              }}
+              style={[
+                styles.monthTogglePill,
+                {
+                  backgroundColor:
+                    activeCycleKey === null ? theme.label : theme.surface,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.monthToggleText,
+                  {
+                    color:
+                      activeCycleKey === null
+                        ? theme.isDark
+                          ? '#000'
+                          : '#FFF'
+                        : theme.secondaryLabel,
+                  },
+                ]}>
+                All months
+              </Text>
+            </Pressable>
+
+            <View
+              style={[
+                styles.cycleStepper,
+                {
+                  backgroundColor:
+                    activeCycleKey !== null ? theme.surface : theme.surfaceSecondary,
+                },
+              ]}>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  const base = activeCycleKey || defaultCycleKey || '2026-11';
+                  setActiveCycleKey(
+                    activeCycleKey ? shiftCycleKey(base, -1) : base
+                  );
+                }}
+                hitSlop={8}
+                style={styles.cycleStepBtn}>
+                <SymbolView
+                  name={{
+                    ios: 'chevron.left',
+                    android: 'chevron_left',
+                    web: 'chevron_left',
+                  }}
+                  tintColor={theme.tint}
+                  size={12}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  if (!activeCycleKey) {
+                    setActiveCycleKey(defaultCycleKey || '2026-11');
+                  }
+                }}>
+                <Text
+                  style={[
+                    styles.cycleStepLabel,
+                    {
+                      color:
+                        activeCycleKey !== null
+                          ? theme.label
+                          : theme.secondaryLabel,
+                    },
+                  ]}>
+                  {activeCycleKey
+                    ? formatCycleLabel(activeCycleKey)
+                    : 'By month'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  const base = activeCycleKey || defaultCycleKey || '2026-11';
+                  setActiveCycleKey(
+                    activeCycleKey ? shiftCycleKey(base, 1) : base
+                  );
+                }}
+                hitSlop={8}
+                style={styles.cycleStepBtn}>
+                <SymbolView
+                  name={{
+                    ios: 'chevron.right',
+                    android: 'chevron_right',
+                    web: 'chevron_right',
+                  }}
+                  tintColor={theme.tint}
+                  size={12}
+                />
+              </Pressable>
+            </View>
+          </View>
+
           <Text
             style={[
               styles.countText,
               styles.tabular,
-              { color: theme.secondaryLabel },
+              { color: theme.tertiaryLabel },
             ]}>
             {totalElements.toLocaleString('en-US').replace(/,/g, ' ')}
           </Text>
         </View>
 
+        {/* Native iOS Search Field */}
         <View
           style={[
             styles.searchField,
@@ -233,11 +475,73 @@ export default function TransactionsScreen() {
           )}
         </View>
 
-        {/* Quick Filter Strip */}
+        {/* Single Sleek Filter & Sort Strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipRow}>
+          <Pressable
+            onPress={() => {
+              hapticSelection();
+              setSortPickerOpen(true);
+            }}
+            style={[styles.actionPill, { backgroundColor: theme.surface }]}>
+            <SymbolView
+              name={{
+                ios: 'arrow.up.arrow.down',
+                android: 'swap_vert',
+                web: 'swap_vert',
+              }}
+              tintColor={theme.tint}
+              size={13}
+            />
+            <Text style={[styles.filterPillText, { color: theme.label }]}>
+              {activeSortLabel}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              hapticSelection();
+              setCatPickerOpen(true);
+            }}
+            style={[
+              styles.actionPill,
+              {
+                backgroundColor: activeCategory
+                  ? theme.tintSoft
+                  : theme.surface,
+              },
+            ]}>
+            {activeCategory ? (
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: activeCategory.colorHex },
+                ]}
+              />
+            ) : (
+              <SymbolView
+                name={{
+                  ios: 'line.3.horizontal.decrease',
+                  android: 'filter_list',
+                  web: 'filter_list',
+                }}
+                tintColor={theme.secondaryLabel}
+                size={13}
+              />
+            )}
+            <Text
+              style={[
+                styles.filterPillText,
+                {
+                  color: activeCategory ? theme.tint : theme.secondaryLabel,
+                },
+              ]}>
+              {activeCategory ? activeCategory.name : 'Category'}
+            </Text>
+          </Pressable>
+
           {QUICK_FILTERS.map((f) => {
             const active = quickFilter === f.key;
             return (
@@ -259,8 +563,8 @@ export default function TransactionsScreen() {
                     {
                       color: active
                         ? theme.isDark
-                          ? '#000000'
-                          : '#FFFFFF'
+                          ? '#000'
+                          : '#FFF'
                         : theme.secondaryLabel,
                     },
                   ]}>
@@ -270,70 +574,6 @@ export default function TransactionsScreen() {
             );
           })}
         </ScrollView>
-
-        {/* Category Filter Strip */}
-        {categories.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipRow}>
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setSelectedCategoryId(null);
-              }}
-              style={[
-                styles.catPill,
-                {
-                  backgroundColor:
-                    selectedCategoryId === null
-                      ? theme.tintSoft
-                      : theme.surface,
-                },
-              ]}>
-              <Text
-                style={[
-                  styles.catPillText,
-                  {
-                    color:
-                      selectedCategoryId === null
-                        ? theme.tint
-                        : theme.secondaryLabel,
-                  },
-                ]}>
-                All categories
-              </Text>
-            </Pressable>
-            {categories.map((c) => {
-              const active = selectedCategoryId === c.id;
-              return (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    hapticSelection();
-                    setSelectedCategoryId(active ? null : c.id);
-                  }}
-                  style={[
-                    styles.catPill,
-                    {
-                      backgroundColor: active ? theme.tintSoft : theme.surface,
-                    },
-                  ]}>
-                  <View
-                    style={[styles.dot, { backgroundColor: c.colorHex }]}
-                  />
-                  <Text
-                    style={[
-                      styles.catPillText,
-                      { color: active ? theme.tint : theme.secondaryLabel },
-                    ]}>
-                    {c.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
       </View>
 
       {error && (
@@ -349,9 +589,10 @@ export default function TransactionsScreen() {
           <ActivityIndicator color={theme.tint} />
         </View>
       ) : (
-        <FlatList
-          data={items}
+        <SectionList
+          sections={sections}
           keyExtractor={(item) => item.id}
+          stickySectionHeadersEnabled={false}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -366,14 +607,20 @@ export default function TransactionsScreen() {
               <Text style={[styles.emptyTitle, { color: theme.label }]}>
                 No transactions
               </Text>
-              <Text style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
-                Import a Capitec statement or adjust your filters.
+              <Text
+                style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
+                Switch months or clear your search filters.
               </Text>
             </View>
           }
-          renderItem={({ item, index }) => {
+          renderSectionHeader={({ section }) => (
+            <Text style={[styles.dayHeader, { color: theme.secondaryLabel }]}>
+              {section.title}
+            </Text>
+          )}
+          renderItem={({ item, index, section }) => {
             const isFirst = index === 0;
-            const isLast = index === items.length - 1;
+            const isLast = index === section.data.length - 1;
             const statusText = item.pending
               ? 'Pending'
               : item.recurring
@@ -394,9 +641,7 @@ export default function TransactionsScreen() {
                   onPress={() => openRecategorise(item)}
                   style={({ pressed }) => [
                     styles.txRow,
-                    pressed && {
-                      backgroundColor: theme.surfaceTertiary,
-                    },
+                    pressed && { backgroundColor: theme.surfaceTertiary },
                   ]}>
                   <View
                     style={[
@@ -421,7 +666,9 @@ export default function TransactionsScreen() {
                       style={[styles.txMeta, { color: theme.secondaryLabel }]}
                       numberOfLines={1}>
                       {item.category.name} ·{' '}
-                      {formatDateTime(item.transactionAt)}
+                      {sortBy.startsWith('amount')
+                        ? formatDateTime(item.transactionAt)
+                        : item.transactionAt.slice(11, 16)}
                       {statusText ? (
                         <Text
                           style={{
@@ -484,7 +731,203 @@ export default function TransactionsScreen() {
         />
       )}
 
-      {/* Native iOS PageSheet Recategorise Modal */}
+      {/* Sort Picker Sheet */}
+      <Modal
+        visible={sortPickerOpen}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        onRequestClose={() => setSortPickerOpen(false)}>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="Sort by"
+            onCancel={() => setSortPickerOpen(false)}
+          />
+          <View style={styles.sheetScroll}>
+            <GroupedCard>
+              {SORT_OPTIONS.map((opt, idx) => (
+                <React.Fragment key={opt.value}>
+                  {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setSortBy(opt.value);
+                      setSortPickerOpen(false);
+                    }}
+                    style={styles.catChoiceRow}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        styles.flexOne,
+                        { color: theme.label },
+                      ]}>
+                      {opt.label}
+                    </Text>
+                    {sortBy === opt.value && (
+                      <SymbolView
+                        name={{
+                          ios: 'checkmark',
+                          android: 'check',
+                          web: 'check',
+                        }}
+                        tintColor={theme.tint}
+                        size={16}
+                      />
+                    )}
+                  </Pressable>
+                </React.Fragment>
+              ))}
+            </GroupedCard>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Category Filter Sheet */}
+      <Modal
+        visible={catPickerOpen}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        onRequestClose={() => setCatPickerOpen(false)}>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="Filter category"
+            onCancel={() => setCatPickerOpen(false)}
+          />
+          <ScrollView contentContainerStyle={styles.sheetScroll}>
+            <GroupedCard>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  setSelectedCategoryId(null);
+                  setCatPickerOpen(false);
+                }}
+                style={styles.catChoiceRow}>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    styles.flexOne,
+                    { color: theme.label },
+                  ]}>
+                  All categories
+                </Text>
+                {selectedCategoryId === null && (
+                  <SymbolView
+                    name={{ ios: 'checkmark', android: 'check', web: 'check' }}
+                    tintColor={theme.tint}
+                    size={16}
+                  />
+                )}
+              </Pressable>
+              {categories.map((cat) => (
+                <React.Fragment key={cat.id}>
+                  <HairlineSeparator insetLeft={48} />
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setSelectedCategoryId(cat.id);
+                      setCatPickerOpen(false);
+                    }}
+                    style={styles.catChoiceRow}>
+                    <View
+                      style={[
+                        styles.txColorDot,
+                        { backgroundColor: cat.colorHex },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        styles.flexOne,
+                        { color: theme.label },
+                      ]}>
+                      {cat.name}
+                    </Text>
+                    {selectedCategoryId === cat.id && (
+                      <SymbolView
+                        name={{
+                          ios: 'checkmark',
+                          android: 'check',
+                          web: 'check',
+                        }}
+                        tintColor={theme.tint}
+                        size={16}
+                      />
+                    )}
+                  </Pressable>
+                </React.Fragment>
+              ))}
+            </GroupedCard>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      {/* AI Organise Summary Sheet */}
+      <Modal
+        visible={aiSummary !== null}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        onRequestClose={() => setAiSummary(null)}>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="AI Category Organiser"
+            onCancel={() => setAiSummary(null)}
+            onDone={() => setAiSummary(null)}
+            doneLabel="Done"
+          />
+          {aiSummary && (
+            <ScrollView contentContainerStyle={styles.sheetScroll}>
+              <GroupedCard style={styles.sheetSummary}>
+                <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
+                  Updated {aiSummary.transactionsUpdated} transactions
+                </Text>
+                <Text
+                  style={[
+                    styles.sheetTxOrig,
+                    { color: theme.secondaryLabel },
+                  ]}>
+                  Reviewed {aiSummary.merchantsAnalysed} merchants · Created{' '}
+                  {aiSummary.rulesCreated} reusable rules (
+                  {aiSummary.provider === 'GEMINI_FREE_TIER'
+                    ? aiSummary.modelName
+                    : 'SA merchant rules'}
+                  )
+                </Text>
+              </GroupedCard>
+
+              {aiSummary.changes.length > 0 && (
+                <GroupedCard>
+                  {aiSummary.changes.map((c, idx) => (
+                    <React.Fragment key={`${c.merchant}-${idx}`}>
+                      {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                      <View style={styles.aiChangeRow}>
+                        <Text
+                          style={[styles.rowTitle, { color: theme.label }]}
+                          numberOfLines={1}>
+                          {c.merchant}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.footnote,
+                            { color: theme.secondaryLabel },
+                          ]}>
+                          Moved to {c.categoryName} ({c.matchingTransactions}x)
+                        </Text>
+                      </View>
+                    </React.Fragment>
+                  ))}
+                </GroupedCard>
+              )}
+            </ScrollView>
+          )}
+        </SafeAreaView>
+      </Modal>
+
+      {/* Recategorise PageSheet */}
       <Modal
         visible={editingTx !== null}
         animationType="slide"
@@ -499,12 +942,10 @@ export default function TransactionsScreen() {
             onDone={handleSaveRecategorise}
             saving={savingEdit}
           />
-
           {editingTx && (
             <ScrollView
               contentContainerStyle={styles.sheetScroll}
               showsVerticalScrollIndicator={false}>
-              {/* Transaction summary */}
               <GroupedCard style={styles.sheetSummary}>
                 <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
                   {editingTx.description}
@@ -531,7 +972,6 @@ export default function TransactionsScreen() {
                 </Text>
               </GroupedCard>
 
-              {/* Rule Creation Switch */}
               <GroupedCard>
                 <View style={styles.switchRow}>
                   <View style={styles.flexOne}>
@@ -580,7 +1020,6 @@ export default function TransactionsScreen() {
                 )}
               </GroupedCard>
 
-              {/* Native iOS Inset Grouped Category Selection List */}
               <GroupedCard>
                 {categories.map((cat, idx) => {
                   const selected = pickedCatId === cat.id;
@@ -644,15 +1083,68 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
+    alignItems: 'center',
   },
   largeTitle: {
     fontSize: 34,
     fontWeight: '700',
     letterSpacing: -0.5,
   },
+  aiPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    height: 34,
+    gap: 6,
+  },
+  aiPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  monthBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  monthControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  monthTogglePill: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cycleStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingHorizontal: 4,
+    height: 32,
+    gap: 2,
+  },
+  cycleStepBtn: {
+    width: 26,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cycleStepLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 4,
+  },
   countText: {
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '500',
   },
   searchField: {
@@ -660,7 +1152,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 40,
+    height: 38,
     gap: 8,
   },
   searchInput: {
@@ -672,9 +1164,17 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingRight: 8,
   },
+  actionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    height: 32,
+    gap: 6,
+  },
   filterPill: {
     borderRadius: 999,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
@@ -682,18 +1182,6 @@ const styles = StyleSheet.create({
   filterPillText: {
     fontSize: 13,
     fontWeight: '600',
-  },
-  catPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    height: 30,
-    gap: 6,
-  },
-  catPillText: {
-    fontSize: 13,
-    fontWeight: '500',
   },
   dot: {
     width: 7,
@@ -724,8 +1212,14 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 112,
+    paddingBottom: 116,
+  },
+  dayHeader: {
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 6,
+    paddingTop: 14,
+    paddingBottom: 6,
   },
   rowFirst: {
     borderTopLeftRadius: 16,
@@ -742,7 +1236,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    minHeight: 62,
+    minHeight: 60,
     gap: 12,
   },
   txIconCircle: {
@@ -784,7 +1278,7 @@ const styles = StyleSheet.create({
     height: 46,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 12,
+    marginTop: 14,
   },
   loadMoreText: {
     fontSize: 15,
@@ -795,7 +1289,7 @@ const styles = StyleSheet.create({
   },
   sheetScroll: {
     padding: 16,
-    gap: 16,
+    gap: 14,
     paddingBottom: 40,
   },
   sheetSummary: {
@@ -814,6 +1308,11 @@ const styles = StyleSheet.create({
   },
   sheetTxOrig: {
     fontSize: 13,
+  },
+  aiChangeRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 2,
   },
   switchRow: {
     flexDirection: 'row',

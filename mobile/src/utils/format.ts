@@ -43,6 +43,57 @@ export function formatShortDate(isoDate: string): string {
   return `${day} ${month}`;
 }
 
+export function formatDayHeading(isoDate: string): string {
+  if (!isoDate) return '';
+  const dateOnly = isoDate.slice(0, 10);
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  const yestIso = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+
+  if (dateOnly === todayIso) return 'Today';
+  if (dateOnly === yestIso) return 'Yesterday';
+  const year = dateOnly.slice(0, 4);
+  return year === String(now.getFullYear())
+    ? formatShortDate(dateOnly)
+    : `${formatShortDate(dateOnly)} ${year}`;
+}
+
+export function formatCompactZar(cents: number): string {
+  const rands = Math.round(Math.abs(cents) / 100);
+  const sign = cents < 0 ? '-' : '';
+  if (rands >= 1000) {
+    const k = (rands / 1000).toFixed(rands >= 10000 ? 0 : 1).replace(/\.0$/, '');
+    return `${sign}R${k}k`;
+  }
+  return `${sign}R${rands}`;
+}
+
+export function cycleDateBounds(
+  cycleKey: string,
+  cycleStartDay = 22
+): { from: string; to: string } {
+  const [yStr, mStr] = cycleKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const clamp = (year: number, monthIdx: number, day: number) => {
+    const last = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+    const d = new Date(Date.UTC(year, monthIdx, Math.min(day, last)));
+    const dow = d.getUTCDay();
+    if (dow === 6) d.setUTCDate(d.getUTCDate() - 1);
+    else if (dow === 0) d.setUTCDate(d.getUTCDate() - 2);
+    return d;
+  };
+  const start = clamp(y, m - 1, cycleStartDay);
+  const nextStart = clamp(y, m, cycleStartDay);
+  const end = new Date(nextStart);
+  end.setUTCDate(end.getUTCDate() - 1);
+  const iso = (d: Date) =>
+    `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  return { from: iso(start), to: iso(end) };
+}
+
 export function formatDateTime(isoDateTime: string): string {
   if (!isoDateTime) return '';
   const short = formatShortDate(isoDateTime.slice(0, 10));

@@ -9,21 +9,44 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getAnalyticsSummary } from '@/src/api/client';
-import type { AnalyticsSummaryResponse } from '@/src/api/types';
+import type {
+  AnalyticsSummaryResponse,
+  CategoryAverage,
+  MonthlyTrend,
+} from '@/src/api/types';
 import {
+  AnimatedProgressBar,
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
   IconBadge,
+  LiquidGlassSurface,
+  SectionFooter,
   SectionHeader,
   SegmentedControl,
 } from '@/src/components/AppleUI';
+import {
+  type DrilldownQuery,
+  TransactionsDrilldownSheet,
+} from '@/src/components/TransactionsDrilldownSheet';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
-import { formatCycleLabel, formatZar } from '@/src/utils/format';
+import {
+  formatCompactZar,
+  formatCycleLabel,
+  formatZar,
+  shiftCycleKey,
+} from '@/src/utils/format';
 
 type PeriodOption = '3' | '6' | '12';
 const PERIOD_SEGMENTS: { value: PeriodOption; label: string }[] = [
@@ -32,15 +55,21 @@ const PERIOD_SEGMENTS: { value: PeriodOption; label: string }[] = [
   { value: '12', label: '12 Months' },
 ];
 
-const CUT_PRESETS = ['20', '35', '50', '75'] as const;
+const CUT_PRESETS = [20, 35, 50, 75] as const;
 
 export default function InsightsScreen() {
   const theme = useTheme();
   const { apiConfig, isHydrated, dataVersion } = useAppConfig();
 
+  const [selectedCycle, setSelectedCycle] = useState<string | undefined>(
+    undefined
+  );
   const [period, setPeriod] = useState<PeriodOption>('12');
   const [cutPct, setCutPct] = useState<number>(35);
   const [data, setData] = useState<AnalyticsSummaryResponse | null>(null);
+  const [focusedTrendKey, setFocusedTrendKey] = useState<string | null>(null);
+  const [drilldown, setDrilldown] = useState<DrilldownQuery | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,41 +83,46 @@ export default function InsightsScreen() {
       try {
         const res = await getAnalyticsSummary(
           apiConfig,
-          undefined,
+          selectedCycle,
           Number(period)
         );
         setData(res);
+        setFocusedTrendKey(res.cycleKey);
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : 'Unable to load analytics'
+          err instanceof Error ? err.message : 'Unable to load insights'
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [apiConfig, isHydrated, period]
+    [apiConfig, isHydrated, period, selectedCycle]
   );
 
   useEffect(() => {
     void loadAnalytics();
   }, [loadAnalytics, dataVersion]);
 
+  const fixedAverages = data
+    ? data.categoryAverages.filter((a) => a.fixedEssential)
+    : [];
+  const flexibleAverages = data
+    ? data.categoryAverages.filter((a) => !a.fixedEssential)
+    : [];
+  const totalMonthlyAvgCents = data
+    ? data.avgMonthlyEssentialCents + data.avgMonthlyDiscretionaryCents
+    : 0;
+  const fixedSharePct =
+    totalMonthlyAvgCents > 0 && data
+      ? Math.round((data.avgMonthlyEssentialCents / totalMonthlyAvgCents) * 100)
+      : 0;
+  const flexSharePct = totalMonthlyAvgCents > 0 ? 100 - fixedSharePct : 0;
+
   const whatIfPeriodSavedCents = data
     ? Math.round((data.stingReport.totalWantsPeriodCents * cutPct) / 100)
     : 0;
-  const activeTrendMonths = data
-    ? Math.max(
-        1,
-        data.monthlyTrends.filter(
-          (t) =>
-            t.incomeCents > 0 ||
-            t.essentialCents > 0 ||
-            t.wantsCents > 0 ||
-            t.feesCents > 0
-        ).length
-      )
-    : 1;
+  const activeTrendMonths = data ? Math.max(1, data.cyclesWithData) : 1;
   const whatIfAnnualizedSavedCents = Math.round(
     (whatIfPeriodSavedCents / activeTrendMonths) * 12
   );
@@ -104,6 +138,12 @@ export default function InsightsScreen() {
       )
     : 100_000;
 
+  const focusedTrend: MonthlyTrend | null = data
+    ? data.monthlyTrends.find((t) => t.cycleKey === focusedTrendKey) ??
+      data.monthlyTrends[data.monthlyTrends.length - 1] ??
+      null
+    : null;
+
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
@@ -118,9 +158,61 @@ export default function InsightsScreen() {
             tintColor={theme.tint}
           />
         }>
-        <Text style={[styles.largeTitle, { color: theme.label }]}>
-          Insights
-        </Text>
+        {/* Header + Month-by-Month Cycle Switcher */}
+        <View style={styles.headerRow}>
+          <Text style={[styles.largeTitle, { color: theme.label }]}>
+            Insights
+          </Text>
+          {data && (
+            <LiquidGlassSurface style={styles.cycleControl}>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  setSelectedCycle(shiftCycleKey(data.cycleKey, -1));
+                }}
+                hitSlop={10}
+                style={styles.cycleIconBtn}>
+                <SymbolView
+                  name={{
+                    ios: 'chevron.left',
+                    android: 'chevron_left',
+                    web: 'chevron_left',
+                  }}
+                  tintColor={theme.tint}
+                  size={13}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (selectedCycle) {
+                    hapticSelection();
+                    setSelectedCycle(undefined);
+                  }
+                }}>
+                <Text style={[styles.cycleLabel, { color: theme.label }]}>
+                  {formatCycleLabel(data.cycleKey)}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  setSelectedCycle(shiftCycleKey(data.cycleKey, 1));
+                }}
+                hitSlop={10}
+                style={styles.cycleIconBtn}>
+                <SymbolView
+                  name={{
+                    ios: 'chevron.right',
+                    android: 'chevron_right',
+                    web: 'chevron_right',
+                  }}
+                  tintColor={theme.tint}
+                  size={13}
+                />
+              </Pressable>
+            </LiquidGlassSurface>
+          )}
+        </View>
 
         <SegmentedControl
           options={PERIOD_SEGMENTS}
@@ -132,7 +224,7 @@ export default function InsightsScreen() {
           <GroupedCard style={styles.loadingCard}>
             <ActivityIndicator color={theme.tint} />
             <Text style={[styles.subheadline, { color: theme.secondaryLabel }]}>
-              Loading spending history
+              Loading spending averages
             </Text>
           </GroupedCard>
         )}
@@ -147,12 +239,323 @@ export default function InsightsScreen() {
 
         {data && (
           <>
-            {/* Savings Gap & What-If Card — Calm Apple Card Typography */}
+            {/* 1. FIXED VS FLEXIBLE MONTHLY CATEGORY AVERAGES (Core Budgeting Tool!) */}
+            <Animated.View entering={FadeInDown.duration(300)}>
+              <GroupedCard style={styles.avgSummaryCard}>
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={[
+                      styles.subheadline,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    Average monthly spend
+                  </Text>
+                  <Text
+                    style={[styles.caption, { color: theme.tertiaryLabel }]}>
+                    Across {Math.max(1, data.cyclesWithData)}{' '}
+                    {data.cyclesWithData === 1 ? 'cycle' : 'cycles'}
+                  </Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.heroFigure,
+                    styles.tabular,
+                    { color: theme.label },
+                  ]}>
+                  {formatZar(totalMonthlyAvgCents, { wholeRands: true })}
+                  <Text
+                    style={[styles.heroUnit, { color: theme.tertiaryLabel }]}>
+                    {' '}
+                    /mo
+                  </Text>
+                </Text>
+
+                <View style={styles.splitBarTrack}>
+                  <View
+                    style={[
+                      styles.splitSeg,
+                      {
+                        flex: Math.max(1, data.avgMonthlyEssentialCents),
+                        backgroundColor: theme.blue,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.splitSeg,
+                      {
+                        flex: Math.max(1, data.avgMonthlyDiscretionaryCents),
+                        backgroundColor: theme.destructive,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <View style={styles.legendItem}>
+                    <View
+                      style={[styles.dot, { backgroundColor: theme.blue }]}
+                    />
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.label },
+                      ]}>
+                      Fixed {formatZar(data.avgMonthlyEssentialCents, { wholeRands: true })}{' '}
+                      ({fixedSharePct}%)
+                    </Text>
+                  </View>
+                  <View style={styles.legendItem}>
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: theme.destructive },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.label },
+                      ]}>
+                      Flexible {formatZar(data.avgMonthlyDiscretionaryCents, { wholeRands: true })}{' '}
+                      ({flexSharePct}%)
+                    </Text>
+                  </View>
+                </View>
+              </GroupedCard>
+            </Animated.View>
+
+            {/* Fixed Essentials Averages — Tap any row to see exact transactions */}
+            {fixedAverages.length > 0 && (
+              <>
+                <SectionHeader
+                  title="Fixed essentials"
+                  trailing={
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.blue, fontWeight: '600' },
+                      ]}>
+                      {formatZar(data.avgMonthlyEssentialCents, {
+                        wholeRands: true,
+                      })}
+                      /mo
+                    </Text>
+                  }
+                />
+                <GroupedCard>
+                  {fixedAverages.map((item, idx) => (
+                    <React.Fragment key={item.category.id}>
+                      {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                      <CategoryAverageRow
+                        item={item}
+                        totalCycles={Math.max(1, data.cyclesWithData)}
+                        onPress={() => {
+                          hapticSelection();
+                          setDrilldown({
+                            title: item.category.name,
+                            subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo across ${data.cyclesWithData} cycles`,
+                            params: {
+                              categoryId: item.category.id,
+                              sort: 'date_desc',
+                            },
+                          });
+                        }}
+                      />
+                    </React.Fragment>
+                  ))}
+                </GroupedCard>
+              </>
+            )}
+
+            {/* Flexible / Discretionary Averages — Where you can cut */}
+            {flexibleAverages.length > 0 && (
+              <>
+                <SectionHeader
+                  title="Flexible · where to cut"
+                  trailing={
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.destructive, fontWeight: '600' },
+                      ]}>
+                      {formatZar(data.avgMonthlyDiscretionaryCents, {
+                        wholeRands: true,
+                      })}
+                      /mo
+                    </Text>
+                  }
+                />
+                <GroupedCard>
+                  {flexibleAverages.map((item, idx) => (
+                    <React.Fragment key={item.category.id}>
+                      {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                      <CategoryAverageRow
+                        item={item}
+                        totalCycles={Math.max(1, data.cyclesWithData)}
+                        onPress={() => {
+                          hapticSelection();
+                          setDrilldown({
+                            title: item.category.name,
+                            subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo · This cycle ${formatZar(item.currentCycleCents, { wholeRands: true })}`,
+                            params: {
+                              categoryId: item.category.id,
+                              sort: 'date_desc',
+                            },
+                          });
+                        }}
+                      />
+                    </React.Fragment>
+                  ))}
+                </GroupedCard>
+                <SectionFooter text="Tap any category to inspect its exact transactions and reclassify mistakes." />
+              </>
+            )}
+
+            {/* 2. INTERACTIVE APPLE HEALTH MONTHLY TRENDS CHART */}
+            <SectionHeader title="Monthly trends" />
+            <GroupedCard style={styles.chartCard}>
+              {focusedTrend && (
+                <View
+                  style={[
+                    styles.trendInspector,
+                    { backgroundColor: theme.groupedBg },
+                  ]}>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.headline, { color: theme.label }]}>
+                      {formatCycleLabel(focusedTrend.cycleKey)}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.secondaryLabel },
+                      ]}>
+                      Income{' '}
+                      {formatZar(focusedTrend.incomeCents, { wholeRands: true })}
+                    </Text>
+                  </View>
+                  <View style={styles.inspectorRow}>
+                    <InspectorChip
+                      color={theme.blue}
+                      label="Fixed"
+                      value={formatZar(focusedTrend.essentialCents, {
+                        wholeRands: true,
+                      })}
+                    />
+                    <InspectorChip
+                      color={theme.destructive}
+                      label="Wants"
+                      value={formatZar(
+                        focusedTrend.wantsCents + focusedTrend.feesCents,
+                        { wholeRands: true }
+                      )}
+                    />
+                    <InspectorChip
+                      color={theme.tint}
+                      label="Saved"
+                      value={formatZar(focusedTrend.savedCents, {
+                        wholeRands: true,
+                      })}
+                    />
+                  </View>
+                </View>
+              )}
+
+              {/* Chart with Y-axis hairline guides */}
+              <View style={styles.chartFrame}>
+                <View style={styles.yGuides} pointerEvents="none">
+                  <GuideLine
+                    label={formatCompactZar(maxTrendBarCents)}
+                    color={theme.separator}
+                    textColor={theme.tertiaryLabel}
+                  />
+                  <GuideLine
+                    label={formatCompactZar(maxTrendBarCents / 2)}
+                    color={theme.separator}
+                    textColor={theme.tertiaryLabel}
+                  />
+                  <GuideLine
+                    label="R0"
+                    color={theme.separator}
+                    textColor={theme.tertiaryLabel}
+                  />
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chartScroll}>
+                  {data.monthlyTrends.map((t) => {
+                    const selected = focusedTrend?.cycleKey === t.cycleKey;
+                    const essH = Math.round(
+                      (t.essentialCents / maxTrendBarCents) * 110
+                    );
+                    const wantH = Math.round(
+                      ((t.wantsCents + t.feesCents) / maxTrendBarCents) * 110
+                    );
+                    const savH = Math.round(
+                      (t.savedCents / maxTrendBarCents) * 110
+                    );
+                    return (
+                      <Pressable
+                        key={t.cycleKey}
+                        onPress={() => {
+                          hapticSelection();
+                          setFocusedTrendKey(t.cycleKey);
+                        }}
+                        style={[
+                          styles.chartCol,
+                          selected && {
+                            backgroundColor: theme.tintSoft,
+                            borderRadius: 10,
+                          },
+                        ]}>
+                        <View style={styles.barsArea}>
+                          <AnimatedTrendBar
+                            height={Math.max(3, essH)}
+                            color={theme.blue}
+                          />
+                          <AnimatedTrendBar
+                            height={Math.max(3, wantH)}
+                            color={theme.destructive}
+                          />
+                          <AnimatedTrendBar
+                            height={Math.max(3, savH)}
+                            color={theme.tint}
+                          />
+                        </View>
+                        <Text
+                          style={[
+                            styles.chartMonth,
+                            {
+                              color: selected
+                                ? theme.tint
+                                : theme.secondaryLabel,
+                              fontWeight: selected ? '700' : '500',
+                            },
+                          ]}>
+                          {formatCycleLabel(t.cycleKey).slice(0, 3)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </GroupedCard>
+
+            {/* 3. MISSED SAVINGS & VISUAL WHAT-IF SIMULATOR */}
+            <SectionHeader title="Savings opportunity" />
             <GroupedCard>
               <View style={styles.heroBlock}>
                 <Text
                   style={[styles.subheadline, { color: theme.secondaryLabel }]}>
-                  Missed savings
+                  Missed savings ({period}M window)
                 </Text>
                 <Text
                   style={[
@@ -177,46 +580,10 @@ export default function InsightsScreen() {
 
               <HairlineSeparator insetLeft={0} />
 
-              <View style={styles.summaryRows}>
-                <KeyValRow
-                  label="Wants spent"
-                  value={formatZar(data.stingReport.totalWantsPeriodCents, {
-                    wholeRands: true,
-                  })}
-                  valueColor={theme.destructive}
-                />
-                <HairlineSeparator insetLeft={16} />
-                <KeyValRow
-                  label="Bank fees"
-                  value={formatZar(data.stingReport.totalFeesPeriodCents)}
-                  valueColor={theme.warning}
-                />
-                <HairlineSeparator insetLeft={16} />
-                <KeyValRow
-                  label="Actual saved"
-                  value={formatZar(data.stingReport.actualSavedPeriodCents, {
-                    wholeRands: true,
-                  })}
-                  valueColor={theme.positive}
-                />
-                <HairlineSeparator insetLeft={16} />
-                <KeyValRow
-                  label="Responsible target"
-                  value={formatZar(
-                    data.stingReport.responsibleSaveTargetPeriodCents,
-                    { wholeRands: true }
-                  )}
-                  valueColor={theme.label}
-                />
-              </View>
-
-              <HairlineSeparator insetLeft={0} />
-
-              {/* Interactive What-If Simulator */}
               <View style={styles.whatIfBlock}>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.headline, { color: theme.label }]}>
-                    If you cut wants by {cutPct}%
+                    Cut wants by {cutPct}%
                   </Text>
                   <View
                     style={[
@@ -256,13 +623,19 @@ export default function InsightsScreen() {
                   </View>
                 </View>
 
+                <AnimatedProgressBar
+                  percent={cutPct}
+                  color={theme.tint}
+                  trackColor={theme.destructiveSoft}
+                  height={8}
+                />
+
                 <View style={styles.presetRow}>
-                  {CUT_PRESETS.map((val) => {
-                    const num = Number(val);
+                  {CUT_PRESETS.map((num) => {
                     const active = cutPct === num;
                     return (
                       <Pressable
-                        key={val}
+                        key={num}
                         onPress={() => {
                           hapticSelection();
                           setCutPct(num);
@@ -284,7 +657,7 @@ export default function InsightsScreen() {
                                 : theme.secondaryLabel,
                             },
                           ]}>
-                          {val}%
+                          -{num}%
                         </Text>
                       </Pressable>
                     );
@@ -297,21 +670,20 @@ export default function InsightsScreen() {
                     styles.tabular,
                     { color: theme.secondaryLabel },
                   ]}>
-                  Keeps{' '}
-                  <Text style={{ color: theme.tint, fontWeight: '600' }}>
+                  Frees{' '}
+                  <Text style={{ color: theme.tint, fontWeight: '700' }}>
                     {formatZar(whatIfPeriodSavedCents, { wholeRands: true })}
                   </Text>{' '}
-                  over this period, or{' '}
-                  <Text style={{ color: theme.tint, fontWeight: '600' }}>
+                  now ·{' '}
+                  <Text style={{ color: theme.tint, fontWeight: '700' }}>
                     {formatZar(whatIfAnnualizedSavedCents, { wholeRands: true })}
                     /year
                   </Text>
-                  .
                 </Text>
               </View>
             </GroupedCard>
 
-            {/* Money Leaks — Inset Grouped List */}
+            {/* 4. CLICKABLE SPENDING LEAKS */}
             <SectionHeader title="Spending leaks" />
             <GroupedCard>
               <LeakRow
@@ -327,6 +699,18 @@ export default function InsightsScreen() {
                 value={formatZar(data.moneyLeaks.smallSwipesUnderR50TotalCents, {
                   wholeRands: true,
                 })}
+                onPress={() => {
+                  hapticSelection();
+                  setDrilldown({
+                    title: 'Swipes under R50',
+                    subtitle: 'Small impulse purchases across your history',
+                    params: {
+                      entryType: 'EXPENSE',
+                      maxAbsAmountCents: 5000,
+                      sort: 'date_desc',
+                    },
+                  });
+                }}
               />
               <HairlineSeparator insetLeft={60} />
               <LeakRow
@@ -340,6 +724,14 @@ export default function InsightsScreen() {
                 title="Avoidable bank fees"
                 subtitle="Insufficient funds and service fees"
                 value={formatZar(data.moneyLeaks.bankFeesTotalCents)}
+                onPress={() => {
+                  hapticSelection();
+                  setDrilldown({
+                    title: 'Bank fees',
+                    subtitle: 'Every bank & insufficient funds fee charged',
+                    params: { entryType: 'FEE', sort: 'date_desc' },
+                  });
+                }}
               />
               <HairlineSeparator insetLeft={60} />
               <LeakRow
@@ -347,12 +739,20 @@ export default function InsightsScreen() {
                 iconColor={theme.blue}
                 iconBg={theme.blueSoft}
                 title="Recurring charges"
-                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/month average`}
+                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/mo · Netflix, YouTube, Uber One...`}
                 value={`${formatZar(data.moneyLeaks.recurringAnnualizedCents, { wholeRands: true })}/yr`}
+                onPress={() => {
+                  hapticSelection();
+                  setDrilldown({
+                    title: 'Recurring charges',
+                    subtitle: 'Subscriptions & detected monthly charges',
+                    params: { recurringOnly: true, sort: 'date_desc' },
+                  });
+                }}
               />
             </GroupedCard>
 
-            {/* Top Wants Merchants */}
+            {/* Clickable Top Wants Merchants */}
             {data.moneyLeaks.topImpulseMerchants.length > 0 && (
               <>
                 <SectionHeader title="Top wants merchants" />
@@ -368,39 +768,57 @@ export default function InsightsScreen() {
                     return (
                       <React.Fragment key={m.merchant}>
                         {idx > 0 && <HairlineSeparator insetLeft={16} />}
-                        <View style={styles.barItemRow}>
+                        <Pressable
+                          onPress={() => {
+                            hapticSelection();
+                            setDrilldown({
+                              title: m.merchant,
+                              subtitle: `${m.swipeCount} purchases totalling ${formatZar(m.totalSpentCents, { wholeRands: true })}`,
+                              params: {
+                                search: m.merchant,
+                                entryType: 'EXPENSE',
+                                sort: 'date_desc',
+                              },
+                            });
+                          }}
+                          style={({ pressed }) => [
+                            styles.barItemRow,
+                            pressed && { backgroundColor: theme.surfaceTertiary },
+                          ]}>
                           <View style={styles.rowBetween}>
                             <Text
                               style={[styles.rowTitle, { color: theme.label }]}
                               numberOfLines={1}>
                               {m.merchant}
                             </Text>
-                            <Text
-                              style={[
-                                styles.rowValue,
-                                styles.tabular,
-                                { color: theme.label },
-                              ]}>
-                              {formatZar(m.totalSpentCents, {
-                                wholeRands: true,
-                              })}
-                            </Text>
+                            <View style={styles.rightChevronRow}>
+                              <Text
+                                style={[
+                                  styles.rowValue,
+                                  styles.tabular,
+                                  { color: theme.label },
+                                ]}>
+                                {formatZar(m.totalSpentCents, {
+                                  wholeRands: true,
+                                })}
+                              </Text>
+                              <SymbolView
+                                name={{
+                                  ios: 'chevron.right',
+                                  android: 'chevron_right',
+                                  web: 'chevron_right',
+                                }}
+                                tintColor={theme.tertiaryLabel}
+                                size={11}
+                              />
+                            </View>
                           </View>
-                          <View
-                            style={[
-                              styles.thinTrack,
-                              { backgroundColor: theme.surfaceSecondary },
-                            ]}>
-                            <View
-                              style={[
-                                styles.thinFill,
-                                {
-                                  width: `${widthPct}%`,
-                                  backgroundColor: theme.destructive,
-                                },
-                              ]}
-                            />
-                          </View>
+                          <AnimatedProgressBar
+                            percent={widthPct}
+                            color={theme.destructive}
+                            trackColor={theme.surfaceSecondary}
+                            height={5}
+                          />
                           <Text
                             style={[
                               styles.caption,
@@ -409,186 +827,156 @@ export default function InsightsScreen() {
                             {m.swipeCount}{' '}
                             {m.swipeCount === 1 ? 'purchase' : 'purchases'}
                           </Text>
-                        </View>
+                        </Pressable>
                       </React.Fragment>
                     );
                   })}
                 </GroupedCard>
               </>
             )}
-
-            {/* Current Cycle Category Breakdown */}
-            <SectionHeader
-              title="By category"
-              trailing={
-                <Text
-                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                  {formatCycleLabel(data.cycleKey)}
-                </Text>
-              }
-            />
-            <GroupedCard>
-              {data.categoryBreakdown.length === 0 ? (
-                <View style={styles.loadingCard}>
-                  <Text
-                    style={[
-                      styles.subheadline,
-                      { color: theme.secondaryLabel },
-                    ]}>
-                    No spending recorded in {formatCycleLabel(data.cycleKey)}.
-                  </Text>
-                </View>
-              ) : (
-                data.categoryBreakdown.map((c, idx) => (
-                  <React.Fragment key={c.category.id}>
-                    {idx > 0 && <HairlineSeparator insetLeft={16} />}
-                    <View style={styles.barItemRow}>
-                      <View style={styles.rowBetween}>
-                        <View style={styles.catNameRow}>
-                          <View
-                            style={[
-                              styles.dot,
-                              { backgroundColor: c.category.colorHex },
-                            ]}
-                          />
-                          <Text
-                            style={[styles.rowTitle, { color: theme.label }]}
-                            numberOfLines={1}>
-                            {c.category.name}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.rowValue,
-                            styles.tabular,
-                            { color: theme.label },
-                          ]}>
-                          {formatZar(c.spentCents, { wholeRands: true })}
-                          <Text style={{ color: theme.tertiaryLabel }}>
-                            {' '}
-                            · {c.percentOfTotal.toFixed(0)}%
-                          </Text>
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.thinTrack,
-                          { backgroundColor: theme.surfaceSecondary },
-                        ]}>
-                        <View
-                          style={[
-                            styles.thinFill,
-                            {
-                              width: `${Math.min(100, Math.max(4, c.percentOfTotal))}%`,
-                              backgroundColor: c.category.colorHex,
-                            },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  </React.Fragment>
-                ))
-              )}
-            </GroupedCard>
-
-            {/* Apple Health–Style Monthly Trends Bar Chart */}
-            <SectionHeader title="Monthly trends" />
-            <GroupedCard style={styles.chartCard}>
-              <View style={styles.legendRow}>
-                <LegendDot color={theme.blue} label="Essential" />
-                <LegendDot color={theme.destructive} label="Wants" />
-                <LegendDot color={theme.tint} label="Saved" />
-              </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chartScroll}>
-                {data.monthlyTrends.map((t) => {
-                  const essH = Math.round(
-                    (t.essentialCents / maxTrendBarCents) * 110
-                  );
-                  const wantH = Math.round(
-                    ((t.wantsCents + t.feesCents) / maxTrendBarCents) * 110
-                  );
-                  const savH = Math.round(
-                    (t.savedCents / maxTrendBarCents) * 110
-                  );
-                  return (
-                    <View key={t.cycleKey} style={styles.chartCol}>
-                      <View
-                        style={[
-                          styles.barsArea,
-                          { borderBottomColor: theme.separator },
-                        ]}>
-                        <View
-                          style={[
-                            styles.vBar,
-                            {
-                              height: Math.max(3, essH),
-                              backgroundColor: theme.blue,
-                            },
-                          ]}
-                        />
-                        <View
-                          style={[
-                            styles.vBar,
-                            {
-                              height: Math.max(3, wantH),
-                              backgroundColor: theme.destructive,
-                            },
-                          ]}
-                        />
-                        <View
-                          style={[
-                            styles.vBar,
-                            {
-                              height: Math.max(3, savH),
-                              backgroundColor: theme.tint,
-                            },
-                          ]}
-                        />
-                      </View>
-                      <Text
-                        style={[
-                          styles.chartMonth,
-                          { color: theme.secondaryLabel },
-                        ]}>
-                        {formatCycleLabel(t.cycleKey).slice(0, 3)}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            </GroupedCard>
           </>
         )}
       </ScrollView>
+
+      <TransactionsDrilldownSheet
+        query={drilldown}
+        onClose={() => setDrilldown(null)}
+      />
     </SafeAreaView>
   );
 }
 
-function KeyValRow({
+function CategoryAverageRow({
+  item,
+  totalCycles,
+  onPress,
+}: {
+  item: CategoryAverage;
+  totalCycles: number;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  const overAvg =
+    item.monthlyAverageCents > 0 &&
+    item.currentCycleCents > item.monthlyAverageCents * 1.1;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.barItemRow,
+        pressed && { backgroundColor: theme.surfaceTertiary },
+      ]}>
+      <View style={styles.rowBetween}>
+        <View style={styles.catNameRow}>
+          <View
+            style={[styles.dot, { backgroundColor: item.category.colorHex }]}
+          />
+          <Text
+            style={[styles.rowTitle, { color: theme.label }]}
+            numberOfLines={1}>
+            {item.category.name}
+          </Text>
+        </View>
+        <View style={styles.rightChevronRow}>
+          <Text
+            style={[styles.rowValue, styles.tabular, { color: theme.label }]}>
+            {formatZar(item.monthlyAverageCents, { wholeRands: true })}
+            <Text style={{ color: theme.tertiaryLabel, fontWeight: '400' }}>
+              /mo
+            </Text>
+          </Text>
+          <SymbolView
+            name={{
+              ios: 'chevron.right',
+              android: 'chevron_right',
+              web: 'chevron_right',
+            }}
+            tintColor={theme.tertiaryLabel}
+            size={11}
+          />
+        </View>
+      </View>
+
+      <AnimatedProgressBar
+        percent={Math.max(4, item.percentOfAvgSpend)}
+        color={item.category.colorHex}
+        trackColor={theme.surfaceSecondary}
+        height={5}
+      />
+
+      <View style={styles.rowBetween}>
+        <Text style={[styles.caption, { color: theme.tertiaryLabel }]}>
+          {item.monthsPresent}/{totalCycles} cycles ·{' '}
+          {item.percentOfAvgSpend.toFixed(0)}% of avg spend
+        </Text>
+        <Text
+          style={[
+            styles.caption,
+            styles.tabular,
+            {
+              color: overAvg ? theme.destructive : theme.secondaryLabel,
+              fontWeight: overAvg ? '600' : '400',
+            },
+          ]}>
+          This cycle {formatZar(item.currentCycleCents, { wholeRands: true })}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function AnimatedTrendBar({ height, color }: { height: number; color: string }) {
+  const h = useSharedValue(3);
+  useEffect(() => {
+    h.value = withTiming(height, {
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [height, h]);
+
+  const style = useAnimatedStyle(() => ({ height: h.value }));
+  return (
+    <Animated.View style={[styles.vBar, { backgroundColor: color }, style]} />
+  );
+}
+
+function GuideLine({
   label,
-  value,
-  valueColor,
+  color,
+  textColor,
 }: {
   label: string;
+  color: string;
+  textColor: string;
+}) {
+  return (
+    <View style={styles.guideRow}>
+      <View style={[styles.guideLine, { backgroundColor: color }]} />
+      <Text style={[styles.guideLabel, styles.tabular, { color: textColor }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function InspectorChip({
+  color,
+  label,
+  value,
+}: {
+  color: string;
+  label: string;
   value: string;
-  valueColor: string;
 }) {
   const theme = useTheme();
   return (
-    <View style={styles.kvRow}>
-      <Text style={[styles.subheadline, { color: theme.secondaryLabel }]}>
+    <View style={styles.inspectorItem}>
+      <View style={[styles.dot, { backgroundColor: color }]} />
+      <Text style={[styles.caption, { color: theme.secondaryLabel }]}>
         {label}
       </Text>
-      <Text
-        style={[
-          styles.rowValue,
-          styles.tabular,
-          { color: valueColor },
-        ]}>
+      <Text style={[styles.caption, styles.tabular, { color: theme.label, fontWeight: '700' }]}>
         {value}
       </Text>
     </View>
@@ -602,6 +990,7 @@ function LeakRow({
   title,
   subtitle,
   value,
+  onPress,
 }: {
   icon: React.ComponentProps<typeof SymbolView>['name'];
   iconColor: string;
@@ -609,10 +998,16 @@ function LeakRow({
   title: string;
   subtitle: string;
   value: string;
+  onPress: () => void;
 }) {
   const theme = useTheme();
   return (
-    <View style={styles.leakRow}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.leakRow,
+        pressed && { backgroundColor: theme.surfaceTertiary },
+      ]}>
       <IconBadge name={icon} color={iconColor} backgroundColor={iconBg} />
       <View style={styles.flexOne}>
         <Text style={[styles.rowTitle, { color: theme.label }]}>{title}</Text>
@@ -620,22 +1015,21 @@ function LeakRow({
           {subtitle}
         </Text>
       </View>
-      <Text style={[styles.rowValue, styles.tabular, { color: theme.label }]}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function LegendDot({ color, label }: { color: string; label: string }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.legendItem}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.caption, { color: theme.secondaryLabel }]}>
-        {label}
-      </Text>
-    </View>
+      <View style={styles.rightChevronRow}>
+        <Text style={[styles.rowValue, styles.tabular, { color: theme.label }]}>
+          {value}
+        </Text>
+        <SymbolView
+          name={{
+            ios: 'chevron.right',
+            android: 'chevron_right',
+            web: 'chevron_right',
+          }}
+          tintColor={theme.tertiaryLabel}
+          size={11}
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -646,35 +1040,70 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 112,
-    gap: 12,
+    paddingBottom: 116,
+    gap: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
   largeTitle: {
     fontSize: 34,
     fontWeight: '700',
     letterSpacing: -0.5,
   },
+  cycleControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    height: 34,
+    gap: 4,
+  },
+  cycleIconBtn: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cycleLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 2,
+  },
   loadingCard: {
     padding: 24,
     alignItems: 'center',
     gap: 8,
   },
+  avgSummaryCard: {
+    padding: 18,
+    gap: 10,
+  },
   heroBlock: {
-    padding: 20,
+    padding: 18,
     gap: 6,
   },
   heroFigure: {
-    fontSize: 42,
+    fontSize: 38,
     fontWeight: '700',
-    letterSpacing: -1.3,
+    letterSpacing: -1.2,
   },
-  summaryRows: {},
-  kvRow: {
+  heroUnit: {
+    fontSize: 18,
+    fontWeight: '500',
+  },
+  splitBarTrack: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    minHeight: 46,
+    height: 8,
+    borderRadius: 999,
+    overflow: 'hidden',
+    gap: 2,
+  },
+  splitSeg: {
+    height: '100%',
   },
   whatIfBlock: {
     padding: 16,
@@ -685,6 +1114,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  rightChevronRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   stepper: {
     flexDirection: 'row',
@@ -741,44 +1175,67 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
-  thinTrack: {
-    height: 5,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  thinFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
   chartCard: {
     padding: 16,
     gap: 12,
   },
-  legendRow: {
-    flexDirection: 'row',
-    gap: 16,
+  trendInspector: {
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
   },
-  legendItem: {
+  inspectorRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  inspectorItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  chartFrame: {
+    position: 'relative',
+    minHeight: 146,
+  },
+  yGuides: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 4,
+    height: 112,
+    justifyContent: 'space-between',
+  },
+  guideRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
+  guideLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  guideLabel: {
+    fontSize: 10,
+    minWidth: 32,
+    textAlign: 'right',
+  },
   chartScroll: {
-    gap: 16,
+    gap: 10,
+    paddingRight: 42,
     paddingTop: 4,
   },
   chartCol: {
     alignItems: 'center',
-    width: 44,
+    width: 48,
+    paddingVertical: 4,
     gap: 6,
   },
   barsArea: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    height: 114,
+    height: 110,
     gap: 3,
-    paddingBottom: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   vBar: {
     width: 9,
@@ -787,7 +1244,11 @@ const styles = StyleSheet.create({
   },
   chartMonth: {
     fontSize: 12,
-    fontWeight: '500',
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   headline: {
     fontSize: 17,

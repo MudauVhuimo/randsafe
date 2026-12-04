@@ -1,5 +1,5 @@
-import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/native-tabs';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
 import { Platform, StyleSheet } from 'react-native';
@@ -9,6 +9,46 @@ import { useTheme } from '@/src/theme/useTheme';
 
 export default function TabLayout() {
   const theme = useTheme();
+
+  // Authentic iOS 26 floating Liquid Glass UITabBarController via Expo Router NativeTabs
+  if (Platform.OS === 'ios') {
+    return (
+      <NativeTabs
+        tintColor={theme.tint}
+        minimizeBehavior="onScrollDown">
+        <NativeTabs.Trigger name="index">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'house', selected: 'house.fill' }}
+          />
+          <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="transactions">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'list.bullet', selected: 'list.bullet' }}
+          />
+          <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="insights">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'chart.bar', selected: 'chart.bar.fill' }}
+          />
+          <NativeTabs.Trigger.Label>Insights</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="settings">
+          <NativeTabs.Trigger.Icon
+            sf={{
+              default: 'slider.horizontal.3',
+              selected: 'slider.horizontal.3',
+            }}
+          />
+          <NativeTabs.Trigger.Label>Plan</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    );
+  }
 
   return (
     <Tabs
@@ -22,61 +62,20 @@ export default function TabLayout() {
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '500',
-          letterSpacing: -0.1,
         },
-        tabBarStyle:
-          Platform.OS === 'ios'
-            ? {
-                position: 'absolute',
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: theme.separator,
-                backgroundColor: 'transparent',
-                elevation: 0,
-              }
-            : {
-                backgroundColor: theme.surface,
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: theme.separator,
-              },
-        tabBarBackground:
-          Platform.OS === 'ios'
-            ? () => (
-                <BlurView
-                  intensity={85}
-                  tint={
-                    theme.isDark
-                      ? 'systemChromeMaterialDark'
-                      : 'systemChromeMaterialLight'
-                  }
-                  style={StyleSheet.absoluteFill}
-                />
-              )
-            : undefined,
+        tabBarStyle: {
+          backgroundColor: theme.surface,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: theme.separator,
+        },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Overview',
+          title: 'Today',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'house.fill', android: 'home', web: 'home' }}
-              tintColor={color}
-              size={22}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="import"
-        options={{
-          title: 'Import',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'arrow.up.doc.fill',
-                android: 'upload_file',
-                web: 'upload_file',
-              }}
               tintColor={color}
               size={22}
             />
@@ -120,13 +119,13 @@ export default function TabLayout() {
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Settings',
+          title: 'Plan',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
-                ios: 'gearshape.fill',
-                android: 'settings',
-                web: 'settings',
+                ios: 'slider.horizontal.3',
+                android: 'tune',
+                web: 'tune',
               }}
               tintColor={color}
               size={22}

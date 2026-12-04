@@ -1,6 +1,7 @@
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -11,6 +12,13 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { useTheme } from '@/src/theme/useTheme';
 
@@ -32,19 +40,183 @@ export function hapticSuccess() {
   }
 }
 
+const SUPPORTS_LIQUID_GLASS =
+  Platform.OS === 'ios' &&
+  typeof isLiquidGlassAvailable === 'function' &&
+  isLiquidGlassAvailable();
+
+/**
+ * Native Apple iOS 26 Liquid Glass surface for floating navigation & control pills,
+ * with clean fallback for older iOS, Android, and Web.
+ */
+export function LiquidGlassSurface({
+  children,
+  style,
+  tintColor,
+  interactive = true,
+  fallbackBg,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  tintColor?: string;
+  interactive?: boolean;
+  fallbackBg?: string;
+}) {
+  const theme = useTheme();
+
+  if (SUPPORTS_LIQUID_GLASS) {
+    return (
+      <GlassView
+        glassEffectStyle="regular"
+        isInteractive={interactive}
+        tintColor={tintColor}
+        style={style}>
+        {children}
+      </GlassView>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        { backgroundColor: fallbackBg ?? theme.surface },
+        theme.cardShadow,
+        style,
+      ]}>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Bespoke Randsafe geometric emblem: Reserve Pine outer vault shield with Champagne Gold seal.
+ */
+export function RandsafeMark({ size = 28 }: { size?: number }) {
+  const theme = useTheme();
+  const radius = Math.round(size * 0.28);
+  return (
+    <View
+      style={[
+        styles.brandMark,
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: theme.vaultBg,
+          borderColor: theme.vaultBorder,
+        },
+      ]}>
+      <View
+        style={[
+          styles.brandMarkInner,
+          {
+            width: Math.round(size * 0.48),
+            height: Math.round(size * 0.48),
+            borderRadius: Math.round(size * 0.14),
+            borderColor: theme.vaultGold,
+          },
+        ]}>
+        <View
+          style={[
+            styles.brandMarkCore,
+            {
+              width: Math.round(size * 0.16),
+              height: Math.round(size * 0.16),
+              borderRadius: Math.round(size * 0.08),
+              backgroundColor: theme.vaultGold,
+            },
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Smooth Apple-physics animated horizontal bar.
+ */
+export function AnimatedProgressBar({
+  percent,
+  color,
+  trackColor,
+  height = 6,
+  markerPercent,
+  markerColor,
+}: {
+  percent: number;
+  color: string;
+  trackColor: string;
+  height?: number;
+  markerPercent?: number;
+  markerColor?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const widthPct = useSharedValue(0);
+
+  useEffect(() => {
+    widthPct.value = withTiming(clamped, {
+      duration: 460,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [clamped, widthPct]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${widthPct.value}%`,
+  }));
+
+  return (
+    <View style={[styles.barWrap, { height: markerPercent != null ? height + 8 : height }]}>
+      <View style={[styles.barTrack, { height, backgroundColor: trackColor }]}>
+        <Animated.View
+          style={[styles.barFill, { backgroundColor: color }, fillStyle]}
+        />
+      </View>
+      {markerPercent != null && (
+        <View
+          style={[
+            styles.barMarker,
+            {
+              left: `${Math.max(2, Math.min(98, markerPercent))}%`,
+              height: height + 8,
+              backgroundColor: markerColor ?? '#FFFFFF',
+            },
+          ]}
+        />
+      )}
+    </View>
+  );
+}
+
 export function SectionHeader({
   title,
   trailing,
+  compact = false,
 }: {
   title: string;
   trailing?: React.ReactNode;
+  compact?: boolean;
 }) {
   const theme = useTheme();
   return (
-    <View style={styles.sectionHeader}>
-      <Text style={[styles.sectionTitle, { color: theme.label }]}>{title}</Text>
+    <View style={[styles.sectionHeader, compact && styles.sectionHeaderCompact]}>
+      <Text
+        style={[
+          compact ? styles.sectionTitleCompact : styles.sectionTitle,
+          { color: compact ? theme.secondaryLabel : theme.label },
+        ]}>
+        {title}
+      </Text>
       {trailing}
     </View>
+  );
+}
+
+export function SectionFooter({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <Text style={[styles.sectionFooter, { color: theme.secondaryLabel }]}>
+      {text}
+    </Text>
   );
 }
 
@@ -142,9 +314,9 @@ export function SegmentedControl<T extends string>({
             style={[
               styles.segmentThumb,
               selected && {
-                backgroundColor: theme.isDark ? '#636366' : '#FFFFFF',
+                backgroundColor: theme.isDark ? '#3B423E' : '#FFFFFF',
                 shadowColor: '#000000',
-                shadowOpacity: theme.isDark ? 0 : 0.1,
+                shadowOpacity: theme.isDark ? 0 : 0.08,
                 shadowRadius: 3,
                 shadowOffset: { width: 0, height: 1 },
                 elevation: 1,
@@ -182,6 +354,12 @@ export function PrimaryButton({
   tone?: 'tint' | 'secondary' | 'destructive';
 }) {
   const theme = useTheme();
+  const scale = useSharedValue(1);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
   const bg =
     tone === 'tint'
       ? theme.tint
@@ -196,22 +374,30 @@ export function PrimaryButton({
         : theme.label;
 
   return (
-    <Pressable
-      onPress={() => {
-        hapticImpact();
-        onPress();
-      }}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.primaryButton,
-        { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.82 : 1 },
-      ]}>
-      {loading ? (
-        <ActivityIndicator color={fg} />
-      ) : (
-        <Text style={[styles.primaryButtonText, { color: fg }]}>{label}</Text>
-      )}
-    </Pressable>
+    <Animated.View style={animStyle}>
+      <Pressable
+        onPressIn={() => {
+          scale.value = withSpring(0.98, { damping: 18, stiffness: 360 });
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, { damping: 18, stiffness: 360 });
+        }}
+        onPress={() => {
+          hapticImpact();
+          onPress();
+        }}
+        disabled={disabled || loading}
+        style={[
+          styles.primaryButton,
+          { backgroundColor: bg, opacity: disabled ? 0.5 : 1 },
+        ]}>
+        {loading ? (
+          <ActivityIndicator color={fg} />
+        ) : (
+          <Text style={[styles.primaryButtonText, { color: fg }]}>{label}</Text>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -261,12 +447,46 @@ export function SheetHeader({
 }
 
 const styles = StyleSheet.create({
+  brandMark: {
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandMarkInner: {
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandMarkCore: {},
+  barWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  barTrack: {
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  barMarker: {
+    position: 'absolute',
+    width: 2,
+    borderRadius: 1,
+    marginLeft: -1,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
-    marginTop: 8,
+    marginTop: 18,
+    marginBottom: 4,
+  },
+  sectionHeaderCompact: {
+    paddingHorizontal: 14,
+    marginTop: 16,
     marginBottom: 2,
   },
   sectionTitle: {
@@ -274,8 +494,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.35,
   },
+  sectionTitleCompact: {
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.05,
+  },
+  sectionFooter: {
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: 14,
+    marginTop: -2,
+  },
   groupedCard: {
-    borderRadius: 16,
+    borderRadius: 18,
     overflow: 'hidden',
   },
   hairline: {

@@ -10,7 +10,14 @@ export type SpendingGroup =
   | 'WANT'
   | 'FEE'
   | 'SAVINGS_TRANSFER'
-  | 'INCOME';
+  | 'INCOME'
+  | 'PASS_THROUGH';
+
+export type TransactionSort =
+  | 'date_desc'
+  | 'date_asc'
+  | 'amount_asc'
+  | 'amount_desc';
 
 export type EntryType = 'EXPENSE' | 'INCOME' | 'FEE' | 'TRANSFER' | 'REFUND';
 
@@ -40,6 +47,9 @@ export interface ImportSummaryResponse {
   duplicateRows: number;
   reconciledPendingRows: number;
   skippedZeroAmountRows: number;
+  settledBalanceCents: number;
+  pendingHoldsCents: number;
+  availableBalanceCents: number;
   importedAt: string;
 }
 
@@ -150,6 +160,43 @@ export interface EnvelopeProgress {
   status: 'OK' | 'WARNING' | 'EXCEEDED';
 }
 
+export interface OrganisedMerchant {
+  merchant: string;
+  categorySlug: string;
+  categoryName: string;
+  matchingTransactions: number;
+  reason: string;
+}
+
+export interface AiOrganiseResponse {
+  provider: string;
+  modelName: string;
+  merchantsAnalysed: number;
+  rulesCreated: number;
+  transactionsUpdated: number;
+  changes: OrganisedMerchant[];
+}
+
+export interface DepositItem {
+  id: string;
+  transactionAt: string;
+  description: string;
+  originalDescription: string;
+  amountCents: number;
+  countedAsIncome: boolean;
+  category: CategoryDto;
+}
+
+export interface SubscriptionScheduleItem {
+  merchant: string;
+  expectedAmountCents: number;
+  typicalDayOfMonth: number;
+  dueDateInCycle: string;
+  daysAfterPayday: number;
+  daysUntilDue: number;
+  paidThisCycle: boolean;
+}
+
 export interface SafeToSpendResponse {
   cycleKey: string;
   cycleStart: string;
@@ -158,8 +205,10 @@ export interface SafeToSpendResponse {
   totalDays: number;
   daysElapsed: number;
   daysRemaining: number;
+  settledBalanceCents: number;
   currentBalanceCents: number;
   cycleIncomeCents: number;
+  excludedDepositsCents: number;
   rollingEssentialBaselineCents: number;
   saveableSurplusCents: number;
   savingsIntensity: SavingsIntensity;
@@ -173,8 +222,11 @@ export interface SafeToSpendResponse {
   pendingSpentCents: number;
   remainingBudgetCents: number;
   safeToSpendPerDayCents: number;
+  remainingSubscriptionsDueCents: number;
   paydayPlan: PaydayActionPlan;
   envelopes: EnvelopeProgress[];
+  cycleDeposits: DepositItem[];
+  upcomingSubscriptions: SubscriptionScheduleItem[];
 }
 
 export interface CategorySpend {
@@ -182,6 +234,16 @@ export interface CategorySpend {
   spentCents: number;
   transactionCount: number;
   percentOfTotal: number;
+}
+
+export interface CategoryAverage {
+  category: CategoryDto;
+  monthlyAverageCents: number;
+  periodTotalCents: number;
+  currentCycleCents: number;
+  monthsPresent: number;
+  percentOfAvgSpend: number;
+  fixedEssential: boolean;
 }
 
 export interface MonthlyTrend {
@@ -223,7 +285,11 @@ export interface StingReport {
 export interface AnalyticsSummaryResponse {
   cycleKey: string;
   monthsAnalyzed: number;
+  cyclesWithData: number;
+  avgMonthlyEssentialCents: number;
+  avgMonthlyDiscretionaryCents: number;
   categoryBreakdown: CategorySpend[];
+  categoryAverages: CategoryAverage[];
   monthlyTrends: MonthlyTrend[];
   moneyLeaks: MoneyLeaks;
   stingReport: StingReport;

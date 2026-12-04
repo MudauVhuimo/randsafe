@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -15,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  aiOrganiseCategories,
   checkHealth,
   createRule,
   deleteEnvelope,
@@ -44,6 +46,7 @@ import {
   hapticSuccess,
   IconBadge,
   PrimaryButton,
+  SectionFooter,
   SectionHeader,
   SegmentedControl,
   SheetHeader,
@@ -58,13 +61,13 @@ import {
   syncReminders,
 } from '@/src/utils/notifications';
 
-type SettingsTab = 'PLAN' | 'CAPS' | 'RULES' | 'SERVER';
+type PlanTab = 'BUDGET' | 'CAPS' | 'RULES' | 'SYSTEM';
 
-const SETTINGS_SEGMENTS: { value: SettingsTab; label: string }[] = [
-  { value: 'PLAN', label: 'Plan' },
+const PLAN_SEGMENTS: { value: PlanTab; label: string }[] = [
+  { value: 'BUDGET', label: 'Budget' },
   { value: 'CAPS', label: 'Caps' },
   { value: 'RULES', label: 'Rules' },
-  { value: 'SERVER', label: 'Server' },
+  { value: 'SYSTEM', label: 'System' },
 ];
 
 const SERVER_PRESETS = [
@@ -81,17 +84,17 @@ const INTENSITY_OPTIONS: {
   {
     key: 'BALANCED',
     title: 'Balanced · 40%',
-    subtitle: 'Saves 40% of surplus after essential spending',
+    subtitle: 'Saves 40% of surplus after fixed essentials',
   },
   {
     key: 'FOCUSED',
     title: 'Focused · 60%',
-    subtitle: 'Saves 60% of surplus after essential spending',
+    subtitle: 'Saves 60% of surplus after fixed essentials',
   },
   {
     key: 'STRICT',
     title: 'Strict · 75%',
-    subtitle: 'Saves 75% of surplus after essential spending',
+    subtitle: 'Saves 75% of surplus after fixed essentials',
   },
 ];
 
@@ -107,7 +110,8 @@ const MATCH_TYPES: { value: RuleMatchType; label: string }[] = [
   { value: 'REGEX', label: 'Regex' },
 ];
 
-export default function SettingsScreen() {
+export default function PlanScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const {
     serverUrl,
@@ -119,7 +123,7 @@ export default function SettingsScreen() {
     bumpDataVersion,
   } = useAppConfig();
 
-  const [section, setSection] = useState<SettingsTab>('PLAN');
+  const [section, setSection] = useState<PlanTab>('BUDGET');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null
   );
@@ -138,6 +142,7 @@ export default function SettingsScreen() {
   const [envelopes, setEnvelopes] = useState<BudgetEnvelopeDto[]>([]);
   const [rules, setRules] = useState<CategoryRuleDto[]>([]);
   const [reapplying, setReapplying] = useState(false);
+  const [aiOrganising, setAiOrganising] = useState(false);
 
   // Cap Sheet
   const [capSheetOpen, setCapSheetOpen] = useState(false);
@@ -156,7 +161,7 @@ export default function SettingsScreen() {
   const [rulePriority, setRulePriority] = useState('10');
   const [savingRule, setSavingRule] = useState(false);
 
-  // Server state
+  // System / Server state
   const [urlInput, setUrlInput] = useState(serverUrl);
   const [keyInput, setKeyInput] = useState(apiKey);
   const [testingServer, setTestingServer] = useState(false);
@@ -197,7 +202,7 @@ export default function SettingsScreen() {
         setRuleCatId((prev) => prev ?? cats[0].id);
       }
     } catch {
-      // Allow switching to Server tab while offline
+      // Allow switching to System tab when offline
     }
   }, [apiConfig, envCycleKey, isHydrated]);
 
@@ -217,7 +222,7 @@ export default function SettingsScreen() {
       });
       hapticSuccess();
       bumpDataVersion();
-      setNotice({ ok: true, text: 'Plan settings saved.' });
+      setNotice({ ok: true, text: 'Payday plan saved.' });
     } catch (err) {
       setNotice({
         ok: false,
@@ -238,7 +243,7 @@ export default function SettingsScreen() {
     if (!res.ok && res.error) {
       setNotice({ ok: false, text: res.error });
     } else {
-      setNotice({ ok: true, text: 'Reminders updated.' });
+      setNotice({ ok: true, text: 'Reminder schedule updated.' });
     }
   }
 
@@ -294,6 +299,28 @@ export default function SettingsScreen() {
     }
   }
 
+  async function handleAiOrganise() {
+    setAiOrganising(true);
+    setNotice(null);
+    try {
+      const res = await aiOrganiseCategories(apiConfig);
+      hapticSuccess();
+      bumpDataVersion();
+      setNotice({
+        ok: true,
+        text: `Reviewed ${res.merchantsAnalysed} merchants · created ${res.rulesCreated} rules · updated ${res.transactionsUpdated} transactions.`,
+      });
+    } catch (err) {
+      setNotice({
+        ok: false,
+        text:
+          err instanceof Error ? err.message : 'Unable to organise categories',
+      });
+    } finally {
+      setAiOrganising(false);
+    }
+  }
+
   async function handleReapplyRules() {
     setReapplying(true);
     setNotice(null);
@@ -332,7 +359,7 @@ export default function SettingsScreen() {
       setRuleSheetOpen(false);
       hapticSuccess();
       bumpDataVersion();
-      setNotice({ ok: true, text: 'Merchant rule added.' });
+      setNotice({ ok: true, text: 'Merchant rule created.' });
     } catch (err) {
       setNotice({
         ok: false,
@@ -386,12 +413,10 @@ export default function SettingsScreen() {
       <ScrollView
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}>
-        <Text style={[styles.largeTitle, { color: theme.label }]}>
-          Settings
-        </Text>
+        <Text style={[styles.largeTitle, { color: theme.label }]}>Plan</Text>
 
         <SegmentedControl
-          options={SETTINGS_SEGMENTS}
+          options={PLAN_SEGMENTS}
           value={section}
           onChange={(next) => {
             setNotice(null);
@@ -429,21 +454,20 @@ export default function SettingsScreen() {
           </GroupedCard>
         )}
 
-        {/* PLAN TAB */}
-        {section === 'PLAN' && (
+        {/* BUDGET TAB */}
+        {section === 'BUDGET' && (
           <>
-            <SectionHeader title="Payday schedule" />
+            <SectionHeader title="Payday schedule" compact />
             <GroupedCard>
               <View style={styles.settingsRow}>
-                <View style={styles.flexOne}>
-                  <Text style={[styles.rowTitle, { color: theme.label }]}>
-                    Payday day
-                  </Text>
-                  <Text
-                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                    Day {cycleStartDay} of each month
-                  </Text>
-                </View>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    styles.flexOne,
+                    { color: theme.label },
+                  ]}>
+                  Payday day ({cycleStartDay})
+                </Text>
                 <View
                   style={[
                     styles.stepper,
@@ -485,15 +509,14 @@ export default function SettingsScreen() {
               <HairlineSeparator insetLeft={16} />
 
               <View style={styles.settingsRow}>
-                <View style={styles.flexOne}>
-                  <Text style={[styles.rowTitle, { color: theme.label }]}>
-                    Shift weekend payday to Friday
-                  </Text>
-                  <Text
-                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                    Moves Saturday or Sunday to the preceding Friday
-                  </Text>
-                </View>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    styles.flexOne,
+                    { color: theme.label },
+                  ]}>
+                  Shift weekend payday to Friday
+                </Text>
                 <Switch
                   value={adjustFriday}
                   onValueChange={setAdjustFriday}
@@ -507,15 +530,14 @@ export default function SettingsScreen() {
               <HairlineSeparator insetLeft={16} />
 
               <View style={styles.settingsRow}>
-                <View style={styles.flexOne}>
-                  <Text style={[styles.rowTitle, { color: theme.label }]}>
-                    Count pending swipes
-                  </Text>
-                  <Text
-                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                    Deducts unposted Capitec holds from Safe to Spend
-                  </Text>
-                </View>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    styles.flexOne,
+                    { color: theme.label },
+                  ]}>
+                  Count pending card holds
+                </Text>
                 <Switch
                   value={includePending}
                   onValueChange={setIncludePending}
@@ -526,8 +548,9 @@ export default function SettingsScreen() {
                 />
               </View>
             </GroupedCard>
+            <SectionFooter text="When enabled, weekend paydays shift to the preceding Friday and unposted Capitec holds are deducted immediately." />
 
-            <SectionHeader title="Savings intensity" />
+            <SectionHeader title="Savings intensity" compact />
             <GroupedCard>
               {INTENSITY_OPTIONS.map((opt, idx) => {
                 const selected = intensity === opt.key;
@@ -568,6 +591,7 @@ export default function SettingsScreen() {
                 );
               })}
             </GroupedCard>
+            <SectionFooter text="Auto-calculated from your allowance minus rolling essential spending so savings goals stay realistic and non-cheatable." />
 
             <PrimaryButton
               label="Save plan"
@@ -575,7 +599,7 @@ export default function SettingsScreen() {
               loading={savingPlan}
             />
 
-            <SectionHeader title="Reminders" />
+            <SectionHeader title="Reminders" compact />
             <GroupedCard>
               <View style={styles.settingsRow}>
                 <IconBadge
@@ -649,6 +673,7 @@ export default function SettingsScreen() {
           <>
             <SectionHeader
               title="Monthly caps"
+              compact
               trailing={
                 <View style={styles.cycleInline}>
                   <Pressable
@@ -768,7 +793,30 @@ export default function SettingsScreen() {
         {/* RULES TAB */}
         {section === 'RULES' && (
           <>
+            <SectionHeader title="Automation" compact />
             <GroupedCard>
+              <Pressable
+                onPress={handleAiOrganise}
+                disabled={aiOrganising}
+                style={styles.actionLinkRow}>
+                {aiOrganising ? (
+                  <ActivityIndicator size="small" color={theme.tint} />
+                ) : (
+                  <SymbolView
+                    name={{
+                      ios: 'sparkles',
+                      android: 'auto_awesome',
+                      web: 'auto_awesome',
+                    }}
+                    tintColor={theme.tint}
+                    size={16}
+                  />
+                )}
+                <Text style={[styles.actionLinkText, { color: theme.tint }]}>
+                  Organise categories with AI
+                </Text>
+              </Pressable>
+              <HairlineSeparator insetLeft={16} />
               <Pressable
                 onPress={() => {
                   hapticSelection();
@@ -777,10 +825,10 @@ export default function SettingsScreen() {
                 style={styles.actionLinkRow}>
                 <SymbolView
                   name={{ ios: 'plus', android: 'add', web: 'add' }}
-                  tintColor={theme.tint}
+                  tintColor={theme.blue}
                   size={16}
                 />
-                <Text style={[styles.actionLinkText, { color: theme.tint }]}>
+                <Text style={[styles.actionLinkText, { color: theme.blue }]}>
                   Add merchant rule
                 </Text>
               </Pressable>
@@ -798,17 +846,22 @@ export default function SettingsScreen() {
                       android: 'refresh',
                       web: 'refresh',
                     }}
-                    tintColor={theme.blue}
+                    tintColor={theme.secondaryLabel}
                     size={16}
                   />
                 )}
-                <Text style={[styles.actionLinkText, { color: theme.blue }]}>
+                <Text
+                  style={[
+                    styles.actionLinkText,
+                    { color: theme.secondaryLabel },
+                  ]}>
                   Re-apply rules to unlocked transactions
                 </Text>
               </Pressable>
             </GroupedCard>
+            <SectionFooter text="AI batches unique merchant names in one free-tier request, creates reusable rules, and flags recurring subscriptions automatically." />
 
-            <SectionHeader title={`Active rules (${rules.length})`} />
+            <SectionHeader title={`Active rules (${rules.length})`} compact />
             <GroupedCard>
               {rules.map((r, idx) => (
                 <React.Fragment key={r.id}>
@@ -847,10 +900,48 @@ export default function SettingsScreen() {
           </>
         )}
 
-        {/* SERVER TAB */}
-        {section === 'SERVER' && (
+        {/* SYSTEM TAB */}
+        {section === 'SYSTEM' && (
           <>
-            <SectionHeader title="Backend connection" />
+            <SectionHeader title="Statements" compact />
+            <GroupedCard>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/import');
+                }}
+                style={styles.settingsRow}>
+                <IconBadge
+                  name={{
+                    ios: 'doc.badge.arrow.up',
+                    android: 'cloud_upload',
+                    web: 'cloud_upload',
+                  }}
+                  color={theme.tint}
+                  backgroundColor={theme.tintSoft}
+                />
+                <View style={styles.flexOne}>
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Import Capitec CSV
+                  </Text>
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Sync new transactions and view import history
+                  </Text>
+                </View>
+                <SymbolView
+                  name={{
+                    ios: 'chevron.right',
+                    android: 'chevron_right',
+                    web: 'chevron_right',
+                  }}
+                  tintColor={theme.tertiaryLabel}
+                  size={12}
+                />
+              </Pressable>
+            </GroupedCard>
+
+            <SectionHeader title="Backend server" compact />
             <GroupedCard>
               <View style={styles.formField}>
                 <Text
@@ -935,7 +1026,7 @@ export default function SettingsScreen() {
         )}
       </ScrollView>
 
-      {/* Add / Edit Cap Native PageSheet */}
+      {/* Cap Native PageSheet */}
       <Modal
         visible={capSheetOpen}
         animationType="slide"
@@ -1065,7 +1156,7 @@ export default function SettingsScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Add Rule Native PageSheet */}
+      {/* Rule Native PageSheet */}
       <Modal
         visible={ruleSheetOpen}
         animationType="slide"
@@ -1090,7 +1181,7 @@ export default function SettingsScreen() {
                 <TextInput
                   value={rulePattern}
                   onChangeText={setRulePattern}
-                  placeholder="e.g. UBER EATS"
+                  placeholder="e.g. UBER ONE"
                   placeholderTextColor={theme.tertiaryLabel}
                   autoCapitalize="none"
                   style={[styles.formInput, { color: theme.label }]}
@@ -1188,8 +1279,8 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 112,
-    gap: 12,
+    paddingBottom: 116,
+    gap: 10,
   },
   largeTitle: {
     fontSize: 34,
@@ -1225,7 +1316,7 @@ const styles = StyleSheet.create({
   },
   caption: {
     fontSize: 12,
-    paddingHorizontal: 4,
+    paddingHorizontal: 14,
   },
   stepper: {
     flexDirection: 'row',
@@ -1304,7 +1395,7 @@ const styles = StyleSheet.create({
   },
   sheetScroll: {
     padding: 16,
-    gap: 16,
+    gap: 14,
     paddingBottom: 40,
   },
   tabular: {

@@ -2,6 +2,7 @@ import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import type {
+  AiOrganiseResponse,
   AnalyticsSummaryResponse,
   BudgetEnvelopeDto,
   BudgetSettingsDto,
@@ -16,6 +17,7 @@ import type {
   RecategoriseRequest,
   SafeToSpendResponse,
   TransactionDto,
+  TransactionSort,
   UpdateBudgetSettingsRequest,
   UpsertEnvelopeRequest,
   UpsertRuleRequest,
@@ -209,6 +211,8 @@ export interface TransactionSearchParams {
   search?: string;
   pendingOnly?: boolean;
   recurringOnly?: boolean;
+  maxAbsAmountCents?: number | null;
+  sort?: TransactionSort;
   page?: number;
   size?: number;
 }
@@ -225,6 +229,10 @@ export async function listTransactions(
   if (params.search && params.search.trim()) sp.set('search', params.search.trim());
   if (params.pendingOnly) sp.set('pendingOnly', 'true');
   if (params.recurringOnly) sp.set('recurringOnly', 'true');
+  if (params.maxAbsAmountCents != null) {
+    sp.set('maxAbsAmountCents', String(params.maxAbsAmountCents));
+  }
+  if (params.sort) sp.set('sort', params.sort);
   sp.set('page', String(params.page ?? 0));
   sp.set('size', String(params.size ?? 30));
 
@@ -288,6 +296,15 @@ export async function reapplyRules(
 ): Promise<ReapplyRulesResponse> {
   return requestJson<ReapplyRulesResponse>(cfg, '/api/v1/rules/reapply', {
     method: 'POST',
+  });
+}
+
+export async function aiOrganiseCategories(
+  cfg: ApiConfig
+): Promise<AiOrganiseResponse> {
+  return requestJson<AiOrganiseResponse>(cfg, '/api/v1/rules/ai-organise', {
+    method: 'POST',
+    timeoutMs: 30000,
   });
 }
 
