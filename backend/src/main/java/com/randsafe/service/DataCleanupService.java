@@ -49,6 +49,7 @@ public class DataCleanupService {
      */
     @Transactional
     public void cleanAfterImport() {
+        refreshCleanDisplayNames();
         categorisationService.reapplyRulesToUnlockedTransactions();
         try {
             aiCategorisationService.organiseUncategorisedAutomatically(true);
@@ -61,19 +62,35 @@ public class DataCleanupService {
     }
 
     /**
-     * Fast local reapply of rules + allowance detection + strict subscription tagging.
+     * Fast local reapply of rules + clean merchant display names + allowance detection + strict subscription tagging.
      */
     @Transactional
     public ReapplyRulesResponse reapplyAllClean() {
+        int namesUpdated = refreshCleanDisplayNames();
         ReapplyRulesResponse rulesRes = categorisationService.reapplyRulesToUnlockedTransactions();
         int incomeUpdated = allowanceDetector.detectAndClassifyIncome();
         int recurringUpdated = recurringDetector.detectAndFlagRecurring();
-        if (rulesRes.updatedTransactions() > 0 || incomeUpdated > 0 || recurringUpdated > 0) {
+        if (namesUpdated > 0 || rulesRes.updatedTransactions() > 0 || incomeUpdated > 0 || recurringUpdated > 0) {
             coachCacheRepo.deleteAll();
         }
         return new ReapplyRulesResponse(
                 rulesRes.evaluatedTransactions(),
                 rulesRes.updatedTransactions() + incomeUpdated);
+    }
+
+    @Transactional
+    public int refreshCleanDisplayNames() {
+        var all = txRepo.findAll();
+        int updated = 0;
+        for (var tx : all) {
+            String clean = MerchantNameCleaner.clean(tx.getDescription(), tx.getOriginalDescription());
+            if (tx.getDisplayName() == null || tx.getDisplayName().isBlank() || !tx.getDisplayName().equals(clean)) {
+                tx.updateDisplayName(clean);
+                txRepo.save(tx);
+                updated++;
+            }
+        }
+        return updated;
     }
 
     /**

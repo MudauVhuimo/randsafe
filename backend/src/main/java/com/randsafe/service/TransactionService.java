@@ -94,6 +94,7 @@ public class TransactionService {
             if (search != null && !search.isBlank()) {
                 String term = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
                 conditions.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(root.get("displayName"), "")), term),
                         cb.like(cb.lower(root.get("description")), term),
                         cb.like(cb.lower(root.get("originalDescription")), term)));
             }

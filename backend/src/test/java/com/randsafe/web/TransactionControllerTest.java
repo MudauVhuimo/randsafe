@@ -41,6 +41,7 @@ class TransactionControllerTest {
                 id,
                 LocalDate.of(2026, 11, 24),
                 LocalDateTime.of(2026, 11, 24, 14, 30),
+                "Checkers",
                 "Checkers Braamfontein",
                 "CHECKERS BRAAMFONTEIN",
                 "Living",

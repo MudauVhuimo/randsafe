@@ -40,6 +40,7 @@ public record AnalyticsSummaryResponse(
 
     public record MerchantLeak(
             String merchant,
+            String searchKeyword,
             long totalSpentCents,
             int swipeCount) {}
 
@@ -52,6 +53,12 @@ public record AnalyticsSummaryResponse(
             long recurringAnnualizedCents,
             List<MerchantLeak> topImpulseMerchants) {}
 
+    public record SavingsExample(
+            String title,
+            long monthlySavingsCents,
+            long annualSavingsCents,
+            String detail) {}
+
     public record StingReport(
             long totalIncomePeriodCents,
             long totalWantsPeriodCents,
@@ -59,5 +66,6 @@ public record AnalyticsSummaryResponse(
             long actualSavedPeriodCents,
             long responsibleSaveTargetPeriodCents,
             long missedSavingsCents,
-            String headline) {}
+            String headline,
+            List<SavingsExample> concreteExamples) {}
 }

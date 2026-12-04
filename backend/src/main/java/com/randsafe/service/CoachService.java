@@ -176,6 +176,7 @@ public class CoachService {
         ctx.put("daysElapsed", dash.daysElapsed());
         ctx.put("daysRemaining", dash.daysRemaining());
         ctx.put("cycleIncomeZar", toZar(dash.cycleIncomeCents()));
+        ctx.put("extraIncomeZar", toZar(dash.extraIncomeCents()));
         ctx.put("rollingEssentialBaselineZar", toZar(dash.rollingEssentialBaselineCents()));
         ctx.put("savingsIntensity", dash.savingsIntensity().name());
         ctx.put("autoSaveTargetZar", toZar(dash.autoSaveTargetCents()));

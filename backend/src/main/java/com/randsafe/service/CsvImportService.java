@@ -122,6 +122,7 @@ public class CsvImportService {
                             row.originalDescription(),
                             row.balanceAfterCents(),
                             row.fingerprint());
+                    pendingTx.updateDisplayName(MerchantNameCleaner.clean(row.description(), row.originalDescription()));
                     transactionRepository.save(pendingTx);
                     reconciled++;
                     continue;
@@ -155,6 +156,7 @@ public class CsvImportService {
                     false,
                     row.fingerprint(),
                     now);
+            entity.updateDisplayName(MerchantNameCleaner.clean(row.description(), row.originalDescription()));
             transactionRepository.save(entity);
             imported++;
         }

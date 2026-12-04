@@ -135,6 +135,7 @@ public class BudgetService {
         List<BankTransaction> cycleTxs = fetchTransactionsForCycle(cycle);
 
         long incomeCents = 0L;
+        long extraIncomeCents = 0L;
         long excludedDepositsCents = 0L;
         long essentialSpentCents = 0L;
         long wantsSpentCents = 0L;
@@ -148,6 +149,9 @@ public class BudgetService {
         for (BankTransaction tx : cycleTxs) {
             SpendingGroup group = tx.getCategory().getSpendingGroup();
             long amt = tx.getAmountCents();
+            String cleanName = tx.getDisplayName() != null && !tx.getDisplayName().isBlank()
+                    ? tx.getDisplayName()
+                    : MerchantNameCleaner.clean(tx.getDescription(), tx.getOriginalDescription());
 
             if (group == SpendingGroup.SAVINGS_TRANSFER) {
                 if (amt < 0) {
@@ -164,12 +168,29 @@ public class BudgetService {
                     cycleDeposits.add(new DepositItem(
                             tx.getId(),
                             tx.getTransactionAt(),
+                            cleanName,
                             tx.getDescription(),
                             tx.getOriginalDescription(),
                             amt,
                             false,
+                            "EXCLUDED",
                             CategoryDto.from(tx.getCategory())));
                 }
+                continue;
+            }
+
+            if (group == SpendingGroup.EXTRA_INCOME && amt > 0) {
+                extraIncomeCents += amt;
+                cycleDeposits.add(new DepositItem(
+                        tx.getId(),
+                        tx.getTransactionAt(),
+                        cleanName,
+                        tx.getDescription(),
+                        tx.getOriginalDescription(),
+                        amt,
+                        false,
+                        "EXTRA",
+                        CategoryDto.from(tx.getCategory())));
                 continue;
             }
 
@@ -178,10 +199,12 @@ public class BudgetService {
                 cycleDeposits.add(new DepositItem(
                         tx.getId(),
                         tx.getTransactionAt(),
+                        cleanName,
                         tx.getDescription(),
                         tx.getOriginalDescription(),
                         amt,
                         true,
+                        "ALLOWANCE",
                         CategoryDto.from(tx.getCategory())));
                 continue;
             }
@@ -212,12 +235,13 @@ public class BudgetService {
         long rollingEssentialBaselineCents = computeRollingEssentialBaseline(
                 cycle, settings, essentialSpentCents, incomeCents);
 
-        // Non-cheatable auto-derived save target
+        // Non-cheatable auto-derived save target stays anchored to base monthly allowance;
+        // Extra Money (top-ups) adds 100% directly to spendable budget so spending it never falsely flags Over Budget.
         long saveableSurplusCents = Math.max(0L, incomeCents - rollingEssentialBaselineCents);
         int savePct = settings.getSavingsIntensity().surplusSavePercent();
         long autoSaveTargetCents = Math.round(saveableSurplusCents * (savePct / 100.0));
 
-        long spendablePoolCents = Math.max(0L, incomeCents - autoSaveTargetCents);
+        long spendablePoolCents = Math.max(0L, incomeCents - autoSaveTargetCents) + extraIncomeCents;
         long remainingBudgetCents = spendablePoolCents - totalSpentCents;
 
         long daysRemaining = cycle.daysRemaining(today);
@@ -255,6 +279,7 @@ public class BudgetService {
                 balance.settledBalanceCents(),
                 balance.availableBalanceCents(),
                 incomeCents,
+                extraIncomeCents,
                 excludedDepositsCents,
                 rollingEssentialBaselineCents,
                 saveableSurplusCents,

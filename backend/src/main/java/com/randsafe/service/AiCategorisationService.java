@@ -250,18 +250,33 @@ public class AiCategorisationService {
 
         int rulesCreated = 0;
         List<OrganisedMerchant> changes = new ArrayList<>();
+        Map<String, String> cleanNamesByMerchantUpper = new LinkedHashMap<>();
 
         for (AiSuggestion s : suggestions) {
-            if (s.confidence() < MIN_CONFIDENCE || s.merchant() == null || s.categorySlug() == null) {
+            if (s.merchant() == null) {
+                continue;
+            }
+            MerchantCandidate cand = candidateByNameUpper.get(s.merchant().trim().toUpperCase(Locale.ROOT));
+            if (cand == null) {
+                continue;
+            }
+            if (s.cleanName() != null && !s.cleanName().isBlank() && s.cleanName().trim().length() <= 36) {
+                String cleaned = s.cleanName().trim();
+                if (!cleaned.equalsIgnoreCase(cand.merchant()) && cand.merchant().length() > 18) {
+                    cleanNamesByMerchantUpper.put(cand.merchant().toUpperCase(Locale.ROOT), cleaned);
+                }
+            }
+            if (s.confidence() < MIN_CONFIDENCE || s.categorySlug() == null) {
                 continue;
             }
             String targetSlug = s.categorySlug().trim().toLowerCase(Locale.ROOT);
-            if ("income-allowance".equals(targetSlug) || "savings-transfers".equals(targetSlug)) {
+            if ("income-allowance".equals(targetSlug)
+                    || "extra-money".equals(targetSlug)
+                    || "savings-transfers".equals(targetSlug)) {
                 continue;
             }
             Category target = bySlug.get(targetSlug);
-            MerchantCandidate cand = candidateByNameUpper.get(s.merchant().trim().toUpperCase(Locale.ROOT));
-            if (target == null || cand == null) {
+            if (target == null) {
                 continue;
             }
             if (target.getSlug().equals(cand.currentSlug())) {
@@ -288,6 +303,17 @@ public class AiCategorisationService {
                     target.getName(),
                     cand.count(),
                     s.reason() == null ? "" : s.reason()));
+        }
+
+        if (!cleanNamesByMerchantUpper.isEmpty()) {
+            for (BankTransaction tx : unlocked) {
+                String key = sanitizeMerchant(tx.getDescription()).toUpperCase(Locale.ROOT);
+                String aiClean = cleanNamesByMerchantUpper.get(key);
+                if (aiClean != null && !aiClean.equals(tx.getDisplayName())) {
+                    tx.updateDisplayName(aiClean);
+                    txRepo.save(tx);
+                }
+            }
         }
 
         ReapplyRulesResponse reapply = categorisationService.reapplyRulesToUnlockedTransactions();
@@ -330,10 +356,11 @@ public class AiCategorisationService {
                     - other (genuinely ambiguous merchants)
 
                     Rules:
-                    - Only suggest a change when confident (>= 0.78).
+                    - Only suggest a category change when confident (>= 0.78).
                     - NEVER put food/retail shops into "subscriptions".
-                    - Return STRICT JSON array of objects: [{"merchant": string, "categorySlug": string, "confidence": number, "reason": string}]
-                    - Only include entries whose categorySlug differs from currentSlug.
+                    - Optional "cleanName": ONLY provide a concise human brand name when the merchant string is overly long (> 20 chars) or cryptic bank jargon; omit or leave empty if the name is already short and clear.
+                    - Return STRICT JSON array of objects: [{"merchant": string, "categorySlug": string, "cleanName": string, "confidence": number, "reason": string}]
+                    - Only include entries that need a category change OR a cleaner display name.
 
                     MERCHANTS:
                     """ + itemsJson;
@@ -368,6 +395,7 @@ public class AiCategorisationService {
                 parsed.add(new AiSuggestion(
                         item.path("merchant").asString(""),
                         item.path("categorySlug").asString(""),
+                        item.path("cleanName").asString(""),
                         item.path("confidence").asDouble(0.0),
                         item.path("reason").asString("")));
             }
@@ -387,6 +415,7 @@ public class AiCategorisationService {
                     out.add(new AiSuggestion(
                             c.merchant(),
                             entry.getValue(),
+                            "",
                             0.90,
                             "Matched South African merchant pattern"));
                     break;
@@ -423,6 +452,7 @@ public class AiCategorisationService {
     private record AiSuggestion(
             String merchant,
             String categorySlug,
+            String cleanName,
             double confidence,
             String reason) {}
 }

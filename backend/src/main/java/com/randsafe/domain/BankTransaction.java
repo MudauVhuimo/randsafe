@@ -41,6 +41,9 @@ public class BankTransaction {
     @Column(nullable = false, length = 255)
     private String description;
 
+    @Column(name = "display_name", length = 120)
+    private String displayName;
+
     @Column(name = "original_description", nullable = false, length = 255)
     private String originalDescription;
 
@@ -123,6 +126,7 @@ public class BankTransaction {
     public LocalDate getPostingDate() { return postingDate; }
     public LocalDateTime getTransactionAt() { return transactionAt; }
     public String getDescription() { return description; }
+    public String getDisplayName() { return displayName; }
     public String getOriginalDescription() { return originalDescription; }
     public String getBankParentCategory() { return bankParentCategory; }
     public String getBankCategory() { return bankCategory; }
@@ -142,6 +146,10 @@ public class BankTransaction {
 
     public void markRecurring(boolean recurring) {
         this.recurring = recurring;
+    }
+
+    public void updateDisplayName(String displayName) {
+        this.displayName = displayName;
     }
 
     public void reconcileSettled(

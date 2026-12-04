@@ -64,11 +64,11 @@ class DataIntegrityCleanupIntegrationTest {
                 2,9999000001,2026-06-25,2026-06-25 13:00,KFC Braamfontein (Card 1234),KFC BRAAMFONTEIN ZA,Food,Takeaways,,-89.90,,1910.10
                 3,9999000001,2026-06-28,2026-06-28 09:00,DSTV BoxOffice,DSTV MULTICHOICE,Entertainment,Digital Subscriptions,,-149.00,,1761.10
                 4,9999000001,2026-07-22,2026-07-22 08:00,Payment Received: Parent Monthly,EFT PARENT JULY,Income,Payment Received,2000.00,,,3761.10
-                5,9999000001,2026-07-24,2026-07-24 12:30,KFC Braamfontein (Card 1234),KFC BRAAMFONTEIN ZA,Food,Takeaways,,-89.90,,3671.20
+                5,9999000001,2026-07-24,2026-07-24 12:30,KFC Hatfield (Card 1234),KFC HATFIELD ZA,Food,Takeaways,,-89.90,,3671.20
                 6,9999000001,2026-07-28,2026-07-28 09:00,DSTV BoxOffice,DSTV MULTICHOICE,Entertainment,Digital Subscriptions,,-149.00,,3522.20
                 7,9999000001,2026-08-10,2026-08-10 10:00,Payment Received: Parent Monthly,EFT BAG MONEY,Income,Payment Received,500.00,,,4022.20
                 8,9999000001,2026-08-21,2026-08-21 08:00,Payment Received: Parent Monthly,EFT PARENT AUG,Income,Payment Received,2000.00,,,6022.20
-                9,9999000001,2026-08-24,2026-08-24 14:00,KFC Braamfontein (Card 1234),KFC BRAAMFONTEIN ZA,Food,Takeaways,,-89.90,,5932.30
+                9,9999000001,2026-08-24,2026-08-24 14:00,KFC Parktown (Card 1234),KFC PARKTOWN ZA,Food,Takeaways,,-89.90,,5932.30
                 10,9999000001,2026-08-26,2026-08-26 07:00,Spotify SA (Card 1234),SPOTIFY SA,Entertainment,Digital Subscriptions,,-64.99,,5867.31
                 11,9999000001,2026-09-05,2026-09-05 16:00,PayShap Received: Friend Thabo,PAYSHAP THABO,Income,Payment Received,400.00,,,6267.31
                 12,9999000001,2026-09-22,2026-09-22 08:00,Payment Received: Parent Monthly,EFT PARENT SEP,Income,Payment Received,2000.00,,,8267.31
@@ -149,5 +149,34 @@ class DataIntegrityCleanupIntegrationTest {
         assertThat(subs).filteredOn(s -> s.merchant().equals("Google Gemini")).first().extracting(SubscriptionScheduleItem::paidThisCycle).isEqualTo(false);
         assertThat(subs).filteredOn(s -> s.merchant().equals("Uber One")).first().extracting(SubscriptionScheduleItem::paidThisCycle).isEqualTo(false);
         assertThat(afterBarber.remainingSubscriptionsDueCents()).isEqualTo(37_900L + 4_999L);
+
+        // 5. Verify 3-Way Extra Money: flipping Nov's R350 deposit to Extra Money adds 100% directly to
+        //    spendable pool / remaining budget WITHOUT inflating Allowance or raising autoSaveTargetCents!
+        Category extraMoney = categoryRepo.findBySlug("extra-money").orElseThrow();
+        var excludedDeposit = afterBarber.cycleDeposits().stream()
+                .filter(d -> "EXCLUDED".equals(d.incomeBucket()))
+                .findFirst()
+                .orElseThrow();
+        transactionService.recategorise(excludedDeposit.id(), new RecategoriseRequest(extraMoney.getId(), false, null));
+
+        SafeToSpendResponse withExtra = budgetService.computeSafeToSpend("2026-11", today);
+        assertThat(withExtra.cycleIncomeCents()).isEqualTo(200_000L); // base allowance unchanged!
+        assertThat(withExtra.extraIncomeCents()).isEqualTo(35_000L); // R350 extra!
+        assertThat(withExtra.autoSaveTargetCents()).isEqualTo(afterBarber.autoSaveTargetCents()); // save target unchanged!
+        assertThat(withExtra.remainingBudgetCents()).isEqualTo(afterBarber.remainingBudgetCents() + 35_000L); // 100% spendable!
+
+        // 6. Verify Deduplicated Clean Merchant Naming & Concrete Real-Data Examples:
+        //    KFC Braamfontein + KFC Hatfield + KFC Parktown ALL merge into ONE "KFC" entry with 6 visits!
+        AnalyticsSummaryResponse cleanStats = analyticsService.buildSummary("2026-11", 6, today);
+        assertThat(cleanStats.moneyLeaks().topImpulseMerchants())
+                .filteredOn(m -> m.merchant().equals("KFC"))
+                .hasSize(1)
+                .first()
+                .satisfies(kfc -> {
+                    assertThat(kfc.swipeCount()).isEqualTo(6);
+                    assertThat(kfc.totalSpentCents()).isEqualTo(6 * 8_990L);
+                });
+        assertThat(cleanStats.stingReport().concreteExamples()).isNotEmpty();
+        assertThat(cleanStats.stingReport().concreteExamples().getFirst().title()).contains("KFC");
     }
 }

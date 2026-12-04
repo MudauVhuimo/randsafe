@@ -186,6 +186,7 @@ public class CategorisationService {
         for (CategoryRule rule : activeRules) {
             SpendingGroup targetGroup = rule.getCategory().getSpendingGroup();
             boolean allowedForIncome = targetGroup == SpendingGroup.INCOME
+                    || targetGroup == SpendingGroup.EXTRA_INCOME
                     || targetGroup == SpendingGroup.PASS_THROUGH
                     || targetGroup == SpendingGroup.SAVINGS_TRANSFER;
             if (allowedForIncome && matcher.matches(rule, tx.getDescription(), tx.getOriginalDescription())) {

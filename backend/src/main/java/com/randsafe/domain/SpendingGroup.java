@@ -6,5 +6,6 @@ public enum SpendingGroup {
     FEE,
     SAVINGS_TRANSFER,
     INCOME,
+    EXTRA_INCOME,
     PASS_THROUGH
 }

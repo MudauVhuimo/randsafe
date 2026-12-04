@@ -11,6 +11,7 @@ import com.randsafe.web.dto.AnalyticsSummaryResponse.CategorySpend;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.MerchantLeak;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.MoneyLeaks;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.MonthlyTrend;
+import com.randsafe.web.dto.AnalyticsSummaryResponse.SavingsExample;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.StingReport;
 import com.randsafe.web.dto.CategoryDto;
 import java.time.LocalDate;
@@ -19,6 +20,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -59,7 +61,8 @@ public class AnalyticsService {
         long recurringTotalWindow = 0L;
         int cyclesWithData = 0;
 
-        Map<String, long[]> impulseMerchants = new HashMap<>(); // merchant -> [totalCents, count]
+        // Deduplicated case-insensitively by canonical merchant name so branches never double-appear
+        Map<String, MerchantAgg> impulseMerchants = new HashMap<>();
         Map<Long, Category> periodCatById = new HashMap<>();
         Map<Long, Long> periodTotalByCatId = new HashMap<>();
         Map<Long, Integer> monthsPresentByCatId = new HashMap<>();
@@ -74,7 +77,8 @@ public class AnalyticsService {
                 cyclesWithData++;
             }
 
-            long income = 0L;
+            long allowanceIncome = 0L;
+            long extraIncome = 0L;
             long essential = 0L;
             long wants = 0L;
             long fees = 0L;
@@ -99,8 +103,13 @@ public class AnalyticsService {
                     continue;
                 }
 
+                if (group == SpendingGroup.EXTRA_INCOME && amt > 0) {
+                    extraIncome += amt;
+                    continue;
+                }
+
                 if (group == SpendingGroup.INCOME && amt > 0) {
-                    income += amt;
+                    allowanceIncome += amt;
                     continue;
                 }
 
@@ -127,10 +136,15 @@ public class AnalyticsService {
                         fees += absAmt;
                     } else {
                         wants += absAmt;
-                        String merchant = normalizeMerchant(tx.getDescription());
-                        impulseMerchants.computeIfAbsent(merchant, k -> new long[2]);
-                        impulseMerchants.get(merchant)[0] += absAmt;
-                        impulseMerchants.get(merchant)[1] += 1;
+                        String cleanMerchant = resolveCleanMerchant(tx);
+                        String dedupKey = cleanMerchant.toUpperCase(Locale.ROOT);
+                        impulseMerchants.compute(dedupKey, (k, existing) -> {
+                            if (existing == null) {
+                                return new MerchantAgg(cleanMerchant, absAmt, 1);
+                            }
+                            existing.add(absAmt);
+                            return existing;
+                        });
                     }
                 }
             }
@@ -141,11 +155,12 @@ public class AnalyticsService {
 
             long netSaved = Math.max(0L, outSave - inSave);
             long totalSpend = essential + wants + fees;
-            long net = income - totalSpend;
+            long cycleTotalFunds = allowanceIncome + extraIncome;
+            long net = cycleTotalFunds - totalSpend;
 
-            trends.add(new MonthlyTrend(c.cycleKey(), income, essential, wants, fees, netSaved, net));
+            trends.add(new MonthlyTrend(c.cycleKey(), cycleTotalFunds, essential, wants, fees, netSaved, net));
 
-            totalIncomePeriod += income;
+            totalIncomePeriod += allowanceIncome;
             totalEssentialPeriod += essential;
             totalWantsPeriod += wants;
             totalFeesPeriod += fees;
@@ -181,10 +196,10 @@ public class AnalyticsService {
         long recurringMonthlyCents = cyclesWithData > 0 ? recurringTotalWindow / cyclesWithData : 0L;
         long recurringAnnualizedCents = recurringMonthlyCents * 12L;
 
-        List<MerchantLeak> topImpulseMerchants = impulseMerchants.entrySet().stream()
-                .map(e -> new MerchantLeak(e.getKey(), e.getValue()[0], (int) e.getValue()[1]))
-                .sorted(Comparator.comparingLong(MerchantLeak::totalSpentCents).reversed())
+        List<MerchantLeak> topImpulseMerchants = impulseMerchants.values().stream()
+                .sorted(Comparator.comparingLong((MerchantAgg m) -> m.totalCents).reversed())
                 .limit(5)
+                .map(m -> new MerchantLeak(m.displayName, m.displayName, m.totalCents, m.count))
                 .toList();
 
         MoneyLeaks moneyLeaks = new MoneyLeaks(
@@ -212,6 +227,9 @@ public class AnalyticsService {
                         "You hit your %s savings target over %d cycle(s) — keep the discipline locked in.",
                         settings.getSavingsIntensity().name(), activeDivisor);
 
+        List<SavingsExample> concreteExamples = buildConcreteExamples(
+                topImpulseMerchants, smallSwipesTotal, smallSwipesCount, totalFeesPeriod, activeDivisor);
+
         StingReport stingReport = new StingReport(
                 totalIncomePeriod,
                 totalWantsPeriod,
@@ -219,7 +237,8 @@ public class AnalyticsService {
                 totalActualSavedPeriod,
                 responsibleTargetPeriod,
                 missedSavings,
-                headline);
+                headline,
+                concreteExamples);
 
         return new AnalyticsSummaryResponse(
                 targetCycle.cycleKey(),
@@ -232,6 +251,69 @@ public class AnalyticsService {
                 trends,
                 moneyLeaks,
                 stingReport);
+    }
+
+    private List<SavingsExample> buildConcreteExamples(
+            List<MerchantLeak> topMerchants,
+            long smallSwipesTotal,
+            int smallSwipesCount,
+            long totalFeesPeriod,
+            int activeDivisor) {
+        List<SavingsExample> examples = new ArrayList<>();
+
+        // 1. Concrete habit trade-off from #1 Wants merchant (e.g. "Skip 1 KFC order a week")
+        for (MerchantLeak m : topMerchants) {
+            if (examples.size() >= 2) {
+                break;
+            }
+            if (m.swipeCount() < 2 || m.totalSpentCents() <= 0) {
+                continue;
+            }
+            long avgOrder = m.totalSpentCents() / m.swipeCount();
+            double ordersPerMonth = m.swipeCount() * 1.0 / activeDivisor;
+            long monthlySpend = m.totalSpentCents() / activeDivisor;
+            if (avgOrder < 2_000L || monthlySpend < 4_000L) {
+                continue;
+            }
+            if (ordersPerMonth >= 3.0) {
+                long monthlySaved = Math.min(monthlySpend, avgOrder * 4L);
+                examples.add(new SavingsExample(
+                        String.format("Skip 1 %s visit a week", m.merchant()),
+                        monthlySaved,
+                        monthlySaved * 12L,
+                        String.format("Avg R%.0f per order · %.1fx/mo", avgOrder / 100.0, ordersPerMonth)));
+            } else {
+                long monthlySaved = Math.min(monthlySpend, avgOrder);
+                examples.add(new SavingsExample(
+                        String.format("Skip 1 %s order a month", m.merchant()),
+                        monthlySaved,
+                        monthlySaved * 12L,
+                        String.format("Avg R%.0f per order · %d orders total", avgOrder / 100.0, m.swipeCount())));
+            }
+        }
+
+        // 2. Small swipes under R50
+        long monthlySmallSwipes = smallSwipesTotal / activeDivisor;
+        if (smallSwipesCount >= 4 && monthlySmallSwipes >= 5_000L && examples.size() < 3) {
+            long halfSaved = monthlySmallSwipes / 2L;
+            examples.add(new SavingsExample(
+                    "Cut half of your under-R50 swipes",
+                    halfSaved,
+                    halfSaved * 12L,
+                    String.format("%d small buys averaging R%.0f/mo", smallSwipesCount, monthlySmallSwipes / 100.0)));
+        }
+
+        // 3. Avoidable bank fees
+        long monthlyFees = totalFeesPeriod / activeDivisor;
+        if (monthlyFees >= 500L && examples.size() < 3) {
+            examples.add(new SavingsExample(
+                    "Eliminate bank & failed-debit fees",
+                    monthlyFees,
+                    monthlyFees * 12L,
+                    "Leave R100 buffer on card for subscriptions"));
+        }
+
+        return examples;
     }
 
     private List<CategorySpend> computeCategoryBreakdown(List<BankTransaction> txs, BudgetSettings settings) {
@@ -270,14 +352,27 @@ public class AnalyticsService {
                 .toList();
     }
 
-    private String normalizeMerchant(String description) {
-        if (description == null || description.isBlank()) {
-            return "Unknown";
+    private String resolveCleanMerchant(BankTransaction tx) {
+        if (tx.getDisplayName() != null && !tx.getDisplayName().isBlank()) {
+            return tx.getDisplayName().trim();
         }
-        String cleaned = description
-                .replaceAll("^\\(Pending\\)\\s*", "")
-                .replaceAll("\\s*\\(Card \\d+\\)$", "")
-                .trim();
-        return cleaned.isEmpty() ? description.trim() : cleaned;
+        return MerchantNameCleaner.clean(tx.getDescription(), tx.getOriginalDescription());
+    }
+
+    private static final class MerchantAgg {
+        final String displayName;
+        long totalCents;
+        int count;
+
+        MerchantAgg(String displayName, long totalCents, int count) {
+            this.displayName = displayName;
+            this.totalCents = totalCents;
+            this.count = count;
+        }
+
+        void add(long cents) {
+            this.totalCents += cents;
+            this.count += 1;
+        }
     }
 }

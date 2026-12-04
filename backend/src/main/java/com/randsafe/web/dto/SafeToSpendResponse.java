@@ -17,6 +17,7 @@ public record SafeToSpendResponse(
         long settledBalanceCents,
         long currentBalanceCents,
         long cycleIncomeCents,
+        long extraIncomeCents,
         long excludedDepositsCents,
         long rollingEssentialBaselineCents,
         long saveableSurplusCents,
@@ -58,10 +59,12 @@ public record SafeToSpendResponse(
     public record DepositItem(
             UUID id,
             LocalDateTime transactionAt,
+            String displayName,
             String description,
             String originalDescription,
             long amountCents,
             boolean countedAsIncome,
+            String incomeBucket,
             CategoryDto category) {}
 
     public record SubscriptionScheduleItem(
