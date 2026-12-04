@@ -1,26 +1,31 @@
+import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Link, Tabs } from 'expo-router';
-import { Platform, Pressable } from 'react-native';
+import React from 'react';
 
-import Colors from '@/constants/Colors';
-import { useColorScheme } from '@/components/useColorScheme';
 import { useClientOnlyValue } from '@/components/useClientOnlyValue';
+import { Colors } from '@/src/theme/colors';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
-
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
-        headerShown: useClientOnlyValue(false, true),
+        headerShown: useClientOnlyValue(false, false),
+        tabBarActiveTintColor: Colors.emerald,
+        tabBarInactiveTintColor: Colors.textSubtle,
+        tabBarStyle: {
+          backgroundColor: Colors.cardElevated,
+          borderTopColor: Colors.border,
+          borderTopWidth: 1,
+        },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
+        },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Randsafe',
+          title: 'Home',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
@@ -29,24 +34,75 @@ export default function TabLayout() {
                 web: 'shield',
               }}
               tintColor={color}
-              size={24}
+              size={22}
             />
           ),
         }}
       />
       <Tabs.Screen
-        name="two"
+        name="import"
         options={{
-          title: 'Setup',
+          title: 'Import',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
-                ios: 'gearshape',
+                ios: 'arrow.up.doc.fill',
+                android: 'upload_file',
+                web: 'upload_file',
+              }}
+              tintColor={color}
+              size={22}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="transactions"
+        options={{
+          title: 'Activity',
+          tabBarIcon: ({ color }) => (
+            <SymbolView
+              name={{
+                ios: 'list.bullet.rectangle',
+                android: 'receipt_long',
+                web: 'receipt_long',
+              }}
+              tintColor={color}
+              size={22}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="insights"
+        options={{
+          title: 'Insights',
+          tabBarIcon: ({ color }) => (
+            <SymbolView
+              name={{
+                ios: 'chart.bar.xaxis',
+                android: 'insights',
+                web: 'insights',
+              }}
+              tintColor={color}
+              size={22}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Settings',
+          tabBarIcon: ({ color }) => (
+            <SymbolView
+              name={{
+                ios: 'gearshape.fill',
                 android: 'settings',
                 web: 'settings',
               }}
               tintColor={color}
-              size={24}
+              size={22}
             />
           ),
         }}

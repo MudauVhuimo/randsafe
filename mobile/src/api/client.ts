@@ -1,8 +1,26 @@
-export interface HealthResponse {
-  status: string;
-  app: string;
-  version: string;
-  timestamp: string;
+import type {
+  AnalyticsSummaryResponse,
+  BudgetEnvelopeDto,
+  BudgetSettingsDto,
+  CategoryDto,
+  CategoryRuleDto,
+  CoachInsightResponse,
+  EntryType,
+  HealthResponse,
+  ImportSummaryResponse,
+  PagedResponse,
+  ReapplyRulesResponse,
+  RecategoriseRequest,
+  SafeToSpendResponse,
+  TransactionDto,
+  UpdateBudgetSettingsRequest,
+  UpsertEnvelopeRequest,
+  UpsertRuleRequest,
+} from './types';
+
+export interface ApiConfig {
+  baseUrl: string;
+  apiKey?: string;
 }
 
 export const DEFAULT_API_BASE_URL =
@@ -12,22 +30,314 @@ export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
-export async function checkHealth(baseUrl: string): Promise<HealthResponse> {
-  const url = `${normalizeBaseUrl(baseUrl)}/api/v1/health`;
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+  skipJsonContentType?: boolean;
+}
+
+function buildHeaders(
+  cfg: ApiConfig,
+  extra?: HeadersInit,
+  skipJsonContentType?: boolean
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (!skipJsonContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (cfg.apiKey && cfg.apiKey.trim().length > 0) {
+    headers['X-API-Key'] = cfg.apiKey.trim();
+  }
+  if (extra && typeof extra === 'object' && !Array.isArray(extra)) {
+    Object.assign(headers, extra);
+  }
+  return headers;
+}
+
+async function parseErrorMessage(
+  response: Response,
+  url: string
+): Promise<string> {
+  try {
+    const text = await response.text();
+    if (!text) {
+      return `HTTP ${response.status} from ${url}`;
+    }
+    const parsed = JSON.parse(text) as { detail?: string; title?: string; error?: string };
+    return parsed.detail ?? parsed.title ?? parsed.error ?? `HTTP ${response.status}: ${text}`;
+  } catch {
+    return `HTTP ${response.status} from ${url}`;
+  }
+}
+
+async function requestJson<T>(
+  cfg: ApiConfig,
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  const url = `${normalizeBaseUrl(cfg.baseUrl)}${path}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? 12000
+  );
 
   try {
     const response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
+      ...options,
+      headers: buildHeaders(
+        cfg,
+        options.headers,
+        options.skipJsonContentType || options.method === 'GET' || !options.body
+      ),
       signal: controller.signal,
     });
+
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status} from ${url}`);
+      throw new Error(await parseErrorMessage(response, url));
     }
-    return (await response.json()) as HealthResponse;
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Request timed out (${url}). Check if the Randsafe server is running.`);
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function checkHealth(
+  baseUrl: string,
+  apiKey?: string
+): Promise<HealthResponse> {
+  return requestJson<HealthResponse>(
+    { baseUrl, apiKey },
+    '/api/v1/health',
+    { method: 'GET', timeoutMs: 5000 }
+  );
+}
+
+export async function getSafeToSpend(
+  cfg: ApiConfig,
+  cycleKey?: string
+): Promise<SafeToSpendResponse> {
+  const qs = cycleKey ? `?cycle=${encodeURIComponent(cycleKey)}` : '';
+  return requestJson<SafeToSpendResponse>(
+    cfg,
+    `/api/v1/dashboard/safe-to-spend${qs}`,
+    { method: 'GET' }
+  );
+}
+
+export async function getCoachInsights(
+  cfg: ApiConfig,
+  cycleKey?: string,
+  refresh = false
+): Promise<CoachInsightResponse> {
+  const params = new URLSearchParams();
+  if (cycleKey) params.set('cycle', cycleKey);
+  if (refresh) params.set('refresh', 'true');
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return requestJson<CoachInsightResponse>(cfg, `/api/v1/coach/insights${qs}`, {
+    method: 'GET',
+    timeoutMs: 30000,
+  });
+}
+
+export async function uploadCapitecCsv(
+  cfg: ApiConfig,
+  file: { uri: string; name: string; mimeType?: string }
+): Promise<ImportSummaryResponse> {
+  const formData = new FormData();
+  formData.append('file', {
+    uri: file.uri,
+    name: file.name || 'capitec_statement.csv',
+    type: file.mimeType || 'text/csv',
+  } as unknown as Blob);
+
+  return requestJson<ImportSummaryResponse>(
+    cfg,
+    '/api/v1/imports/csv?bank=CAPITEC',
+    {
+      method: 'POST',
+      body: formData,
+      skipJsonContentType: true,
+      timeoutMs: 30000,
+    }
+  );
+}
+
+export async function listImports(
+  cfg: ApiConfig
+): Promise<ImportSummaryResponse[]> {
+  return requestJson<ImportSummaryResponse[]>(cfg, '/api/v1/imports', {
+    method: 'GET',
+  });
+}
+
+export async function listCategories(cfg: ApiConfig): Promise<CategoryDto[]> {
+  return requestJson<CategoryDto[]>(cfg, '/api/v1/categories', {
+    method: 'GET',
+  });
+}
+
+export interface TransactionSearchParams {
+  from?: string;
+  to?: string;
+  categoryId?: number | null;
+  entryType?: EntryType | null;
+  search?: string;
+  pendingOnly?: boolean;
+  recurringOnly?: boolean;
+  page?: number;
+  size?: number;
+}
+
+export async function listTransactions(
+  cfg: ApiConfig,
+  params: TransactionSearchParams = {}
+): Promise<PagedResponse<TransactionDto>> {
+  const sp = new URLSearchParams();
+  if (params.from) sp.set('from', params.from);
+  if (params.to) sp.set('to', params.to);
+  if (params.categoryId != null) sp.set('categoryId', String(params.categoryId));
+  if (params.entryType) sp.set('entryType', params.entryType);
+  if (params.search && params.search.trim()) sp.set('search', params.search.trim());
+  if (params.pendingOnly) sp.set('pendingOnly', 'true');
+  if (params.recurringOnly) sp.set('recurringOnly', 'true');
+  sp.set('page', String(params.page ?? 0));
+  sp.set('size', String(params.size ?? 30));
+
+  return requestJson<PagedResponse<TransactionDto>>(
+    cfg,
+    `/api/v1/transactions?${sp.toString()}`,
+    { method: 'GET' }
+  );
+}
+
+export async function recategoriseTransaction(
+  cfg: ApiConfig,
+  id: string,
+  body: RecategoriseRequest
+): Promise<TransactionDto> {
+  return requestJson<TransactionDto>(
+    cfg,
+    `/api/v1/transactions/${encodeURIComponent(id)}/category`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export async function listRules(cfg: ApiConfig): Promise<CategoryRuleDto[]> {
+  return requestJson<CategoryRuleDto[]>(cfg, '/api/v1/rules', {
+    method: 'GET',
+  });
+}
+
+export async function createRule(
+  cfg: ApiConfig,
+  body: UpsertRuleRequest
+): Promise<CategoryRuleDto> {
+  return requestJson<CategoryRuleDto>(cfg, '/api/v1/rules', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateRule(
+  cfg: ApiConfig,
+  id: number,
+  body: UpsertRuleRequest
+): Promise<CategoryRuleDto> {
+  return requestJson<CategoryRuleDto>(cfg, `/api/v1/rules/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteRule(cfg: ApiConfig, id: number): Promise<void> {
+  return requestJson<void>(cfg, `/api/v1/rules/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function reapplyRules(
+  cfg: ApiConfig
+): Promise<ReapplyRulesResponse> {
+  return requestJson<ReapplyRulesResponse>(cfg, '/api/v1/rules/reapply', {
+    method: 'POST',
+  });
+}
+
+export async function getBudgetSettings(
+  cfg: ApiConfig
+): Promise<BudgetSettingsDto> {
+  return requestJson<BudgetSettingsDto>(cfg, '/api/v1/budget/settings', {
+    method: 'GET',
+  });
+}
+
+export async function updateBudgetSettings(
+  cfg: ApiConfig,
+  body: UpdateBudgetSettingsRequest
+): Promise<BudgetSettingsDto> {
+  return requestJson<BudgetSettingsDto>(cfg, '/api/v1/budget/settings', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listEnvelopes(
+  cfg: ApiConfig,
+  cycleKey?: string
+): Promise<BudgetEnvelopeDto[]> {
+  const qs = cycleKey ? `?cycle=${encodeURIComponent(cycleKey)}` : '';
+  return requestJson<BudgetEnvelopeDto[]>(
+    cfg,
+    `/api/v1/budget/envelopes${qs}`,
+    { method: 'GET' }
+  );
+}
+
+export async function upsertEnvelope(
+  cfg: ApiConfig,
+  body: UpsertEnvelopeRequest
+): Promise<BudgetEnvelopeDto> {
+  return requestJson<BudgetEnvelopeDto>(cfg, '/api/v1/budget/envelopes', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteEnvelope(
+  cfg: ApiConfig,
+  id: number
+): Promise<void> {
+  return requestJson<void>(cfg, `/api/v1/budget/envelopes/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getAnalyticsSummary(
+  cfg: ApiConfig,
+  cycleKey?: string,
+  months = 12
+): Promise<AnalyticsSummaryResponse> {
+  const sp = new URLSearchParams();
+  if (cycleKey) sp.set('cycle', cycleKey);
+  sp.set('months', String(months));
+  return requestJson<AnalyticsSummaryResponse>(
+    cfg,
+    `/api/v1/analytics/summary?${sp.toString()}`,
+    { method: 'GET' }
+  );
 }
