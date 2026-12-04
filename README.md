@@ -1,55 +1,76 @@
-# Student Budget & Spending Tracker (Project Context & Handoff)
+# Randsafe
 
-> **Note to Agent:** This file captures the context from our previous conversation so we can pick up seamlessly in this workspace. Replace or evolve this into the public portfolio `README.md` once the project is built.
-
----
-
-## 1. Background & Goals
-- **Builder:** Wits University BSc Computer Science student entering 3rd year (strong background in CS, Applied Maths, and Mobile Computing — 90% in `COMS2013A`).
-- **Dual Purpose:**
-  1. **Personal utility:** Build an app I will *actually use* to manage student finances, curb impulse spending, and enforce saving.
-  2. **Portfolio piece:** Build a standout, real-world GitHub project over the Dec–Jan break for South African graduate tech applications (e.g., BBD, Entelect, Synthesis, AWS, banks).
+**Randsafe** is a South African personal budgeting and spending-discipline app built around **Capitec Bank CSV statements**. It helps students and young earners ring-fence savings first, see an honest daily **Safe-to-Spend** figure aligned to their payday cycle, fix inaccurate bank categories with custom rules, and spot impulse spending leaks before their allowance runs dry.
 
 ---
 
-## 2. Core Product Concept
-A **Student Budget & Spending Tracker** built around real **South African bank statements (CSV)**:
-- **Bank CSV Upload & Parsing:** Import CSV exports from SA banks (e.g., Capitec, FNB, Standard Bank, Nedbank, TymeBank) and normalise them into a clean transaction model.
-- **Auto-Categorisation:** Automatically tag transactions (Groceries, Transport, Food/Takeaways, Data/Airtime, Subscriptions, Transfers, etc.) using editable rules (and optional ML/keyword heuristics).
-- **Digital Cash Envelopes / "Safe-to-Spend":** Ring-fence savings first (to mimic withdrawing cash so it's harder to overspend) and show a clear daily/weekly safe-to-spend balance.
-- **Monthly Limits & Alerts:** Set category budgets and track progress/warnings (using **local notifications** if on iOS).
-- **Trends & Visualisations:** Monthly spending breakdown, category trends over time, and savings progress.
-- **Recruiter Demo Mode:** Pre-loaded with realistic synthetic SA student transactions so anyone reviewing the portfolio can try the app immediately without uploading their own bank statement.
+## Core Features
+
+- **Idempotent Capitec CSV Ingestion:** Parses Capitec's 12-column CSV export into exact integer ZAR cents (`long`), safely skips zero-amount failed attempts, preserves same-minute identical transfers via SHA-256 fingerprinting, detects recurring subscriptions (`|REC_RECURRING_TXN`), and automatically reconciles `(Pending)` card swipes once they settle.
+- **Custom Categorisation Rules Engine:** User-editable priority rules (`CONTAINS`, `STARTS_WITH`, `REGEX`) evaluated ahead of bank fallback categories, with per-transaction manual locks and one-click rule creation from any merchant.
+- **Payday-Aligned Safe-to-Spend & Savings Discipline:** Supports custom South African payday cycles (e.g., 22nd of the month, shifted to the preceding Friday when the 22nd falls on a weekend), automatically separates Essentials from Wants, and calculates realistic save targets + a Payday Cash-Withdrawal split.
+- **Money Leaks & Trends Analytics:** Multi-month spending vs. income breakdowns, avoidable bank-fee tracking, recurring subscription totals, and a "What You Could Have Saved" accountability view.
+- **Optional AI Financial Coach:** Integrates with Google's free-tier Gemini API using strictly anonymised spending summaries (Java handles 100% of the financial arithmetic locally).
 
 ---
 
-## 3. Platform & iOS Constraints Discussed
-- I use an **iPhone** and want to actually use the app myself—I am **not** a fan of web-app Home Screen shortcuts (PWAs).
-- I do **not** want to publish to the App Store or pay the $99/year Apple Developer fee right now.
-- **Accepted iOS free-tier trade-offs (if building native iOS):**
-  - 7-day signing expiry (can be automated over Wi-Fi with **SideStore / AltStore**).
-  - 3 sideloaded app slot limit (leaving 2 slots after SideStore/AltStore).
-  - **Local notifications** work for reminders/alerts; remote server push notifications (APNs) are not needed for v1.
-- **Alternative / Companion option:** A **Web Dashboard + Backend API** (great for CSV uploads and giving recruiters a clickable live URL), optionally paired with a native mobile app sharing the same API.
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Backend API** | Java 27, Spring Boot 4.2, Spring Data JPA, Flyway |
+| **Database** | H2 (file mode for local dev), PostgreSQL (`prod` profile) |
+| **CSV Parsing** | Apache Commons CSV (`BankStatementParser` strategy pattern) |
+| **Mobile App** | React Native, Expo SDK 58, Expo Router, TypeScript |
+| **Testing** | JUnit 5, Spring MockMvc, SpringBootTest integration tests |
+
+```text
+randsafe/
+├── backend/   # Spring Boot 4.2 REST API, Flyway migrations, Capitec parser & tests
+└── mobile/    # Expo React Native TypeScript app (iOS / Android / Web)
+```
 
 ---
 
-## 4. Engineering & Portfolio Principles
-- **AI-assisted, human-owned:** I want to move fast using AI orchestration without falling behind on my Wits workload, **but I must understand every architecture decision, schema, and key code path** so I can confidently defend the project in technical interviews.
-- **Real engineering signals:**
-  - Real backend + relational database (e.g., PostgreSQL / SQLite)
-  - Clean, incremental Git commit history (feature-by-feature, not one giant dump)
-  - Automated tests (especially for CSV parsers & categorisation logic)
-  - Live deployment + polished final `README.md` with screenshots & architecture diagram
+## Local Development
+
+### Prerequisites
+- **Java 27+** (no global Maven install needed — uses `./mvnw`)
+- **Node.js 22+ / 26+** and **npm**
+- **Expo Go** on iPhone/Android for live mobile testing
+
+### 1. Configure Environment (Optional)
+Copy `.env.example` to `.env` if you want to enable the optional Gemini AI Financial Coach or API key protection:
+```bash
+cp .env.example .env
+```
+
+### 2. Run the Backend API
+```bash
+cd backend
+./mvnw spring-boot:run
+```
+The API listens on `http://0.0.0.0:8080`. Health check:
+```bash
+curl http://localhost:8080/api/v1/health
+```
+
+### 3. Run the Backend Test Suite
+```bash
+cd backend
+./mvnw test
+```
+
+### 4. Run the Mobile App
+```bash
+cd mobile
+npm install
+npx expo start
+```
+Scan the QR code in **Expo Go** on your phone and point the Server URL to your machine's LAN or Tailscale IP (`http://<your-ip>:8080`).
 
 ---
 
-## 5. Open Decisions to Confirm First (Start Here)
-1. **Laptop OS:** Mac, Windows, or Linux? *(Affects native iOS build workflow.)*
-2. **Target Platform for v1:**
-   - Native iOS/cross-platform mobile app (Flutter or React Native), OR
-   - Web app + Backend API first (live URL for recruiters + easy CSV upload), OR
-   - Shared Backend API + Mobile app.
-3. **Preferred Stack:** Languages/frameworks I already know (e.g., from Mobile Computing II) vs. want to learn.
-4. **Target SA Bank(s):** Which bank CSV format(s) should we support first?
-5. **Build Mode:** Choose between **Option A (Learning Scaffold)** or **Option B (Full Implementation)** once we run `/plan`.
+## Privacy & Security
+- Raw bank statement CSVs (`*.csv` outside synthetic test fixtures), local H2 database files, and `.env` secrets are excluded via `.gitignore`.
+- Account numbers are one-way hashed (SHA-256) during CSV parsing and are never stored in plaintext.
