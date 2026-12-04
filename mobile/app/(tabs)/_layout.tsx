@@ -20,7 +20,7 @@ export default function TabLayout() {
           <NativeTabs.Trigger.Icon
             sf={{ default: 'house', selected: 'house.fill' }}
           />
-          <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
 
         <NativeTabs.Trigger name="transactions">
@@ -72,7 +72,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Today',
+          title: 'Home',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'house.fill', android: 'home', web: 'home' }}

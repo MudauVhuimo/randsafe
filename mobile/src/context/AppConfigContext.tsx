@@ -17,14 +17,17 @@ import {
 
 const STORAGE_KEY_URL = 'randsafe.serverUrl';
 const STORAGE_KEY_API_KEY = 'randsafe.apiKey';
+const STORAGE_KEY_DISPLAY_NAME = 'randsafe.displayName';
 
 interface AppConfigContextValue {
   serverUrl: string;
   apiKey: string;
+  displayName: string;
   apiConfig: ApiConfig;
   isHydrated: boolean;
   dataVersion: number;
   setServerConfig: (url: string, key: string) => Promise<void>;
+  setDisplayName: (name: string) => Promise<void>;
   bumpDataVersion: () => void;
 }
 
@@ -37,6 +40,7 @@ export function AppConfigProvider({
 }) {
   const [serverUrl, setServerUrl] = useState(DEFAULT_API_BASE_URL);
   const [apiKey, setApiKey] = useState('');
+  const [displayName, setDisplayNameState] = useState('');
   const [isHydrated, setIsHydrated] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
 
@@ -44,9 +48,10 @@ export function AppConfigProvider({
     let mounted = true;
     (async () => {
       try {
-        const [savedUrl, savedKey] = await Promise.all([
+        const [savedUrl, savedKey, savedName] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY_URL),
           AsyncStorage.getItem(STORAGE_KEY_API_KEY),
+          AsyncStorage.getItem(STORAGE_KEY_DISPLAY_NAME),
         ]);
         if (!mounted) return;
         if (savedUrl && savedUrl.trim().length > 0) {
@@ -65,6 +70,9 @@ export function AppConfigProvider({
         }
         if (savedKey != null) {
           setApiKey(savedKey);
+        }
+        if (savedName != null) {
+          setDisplayNameState(savedName);
         }
       } finally {
         if (mounted) setIsHydrated(true);
@@ -87,6 +95,12 @@ export function AppConfigProvider({
     setDataVersion((v) => v + 1);
   }, []);
 
+  const setDisplayName = useCallback(async (name: string) => {
+    const clean = name.trim();
+    setDisplayNameState(clean);
+    await AsyncStorage.setItem(STORAGE_KEY_DISPLAY_NAME, clean);
+  }, []);
+
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);
   }, []);
@@ -95,13 +109,24 @@ export function AppConfigProvider({
     () => ({
       serverUrl,
       apiKey,
+      displayName,
       apiConfig: { baseUrl: serverUrl, apiKey },
       isHydrated,
       dataVersion,
       setServerConfig,
+      setDisplayName,
       bumpDataVersion,
     }),
-    [serverUrl, apiKey, isHydrated, dataVersion, setServerConfig, bumpDataVersion]
+    [
+      serverUrl,
+      apiKey,
+      displayName,
+      isHydrated,
+      dataVersion,
+      setServerConfig,
+      setDisplayName,
+      bumpDataVersion,
+    ]
   );
 
   return (

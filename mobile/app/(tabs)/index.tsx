@@ -54,10 +54,22 @@ import {
   shiftCycleKey,
 } from '@/src/utils/format';
 
-export default function TodayScreen() {
+function getTimeOfDayGreeting(displayName: string): string {
+  const hour = new Date().getHours();
+  const base =
+    hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 18
+        ? 'Good afternoon'
+        : 'Good evening';
+  const trimmed = displayName.trim();
+  return trimmed.length > 0 ? `${base}, ${trimmed}` : base;
+}
+
+export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { apiConfig, isHydrated, dataVersion } = useAppConfig();
+  const { apiConfig, displayName, isHydrated, dataVersion } = useAppConfig();
 
   const [selectedCycle, setSelectedCycle] = useState<string | undefined>(
     undefined
@@ -203,11 +215,15 @@ export default function TodayScreen() {
             tintColor={theme.tint}
           />
         }>
-        {/* Clean Editorial Header: No Logo, Bold Title + Inline Cycle Subtitle + Pure White Liquid Glass Import */}
+        {/* Clean Editorial Header: Time-of-day Greeting + Cycle Subtitle + Pure White Liquid Glass Import */}
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
-            <Text style={[styles.largeTitle, { color: theme.label }]}>
-              Today
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={[styles.largeTitle, { color: theme.label }]}>
+              {getTimeOfDayGreeting(displayName)}
             </Text>
             <View style={styles.subtitleRow}>
               <Pressable
@@ -947,13 +963,15 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   titleBlock: {
+    flex: 1,
+    marginRight: 10,
     gap: 3,
   },
   largeTitle: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: '700',
-    letterSpacing: -0.8,
-    lineHeight: 36,
+    letterSpacing: -0.7,
+    lineHeight: 34,
   },
   subtitleRow: {
     flexDirection: 'row',

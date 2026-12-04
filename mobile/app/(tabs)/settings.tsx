@@ -20,6 +20,7 @@ import {
   createRule,
   deleteEnvelope,
   deleteRule,
+  detectMetroApiUrl,
   getBudgetSettings,
   getSafeToSpend,
   listCategories,
@@ -83,7 +84,10 @@ const PLAN_SEGMENTS: { value: PlanTab; label: string }[] = [
 ];
 
 const SERVER_PRESETS = [
-  { label: 'Wi-Fi', url: 'http://10.17.219.44:8080' },
+  {
+    label: 'Current Wi-Fi',
+    url: detectMetroApiUrl() ?? 'http://192.168.8.58:8080',
+  },
   { label: 'Tailscale', url: 'http://100.94.91.112:8080' },
   { label: 'Localhost', url: 'http://localhost:8080' },
 ];
@@ -128,10 +132,12 @@ export default function PlanScreen() {
   const {
     serverUrl,
     apiKey,
+    displayName,
     apiConfig,
     isHydrated,
     dataVersion,
     setServerConfig,
+    setDisplayName,
     bumpDataVersion,
   } = useAppConfig();
 
@@ -173,11 +179,16 @@ export default function PlanScreen() {
   const [rulePriority, setRulePriority] = useState('10');
   const [savingRule, setSavingRule] = useState(false);
 
-  // System / Server state
+  // System / Profile & Server state
+  const [nameInput, setNameInput] = useState(displayName);
   const [urlInput, setUrlInput] = useState(serverUrl);
   const [keyInput, setKeyInput] = useState(apiKey);
   const [testingServer, setTestingServer] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+
+  useEffect(() => {
+    setNameInput(displayName);
+  }, [displayName]);
 
   useEffect(() => {
     setUrlInput(serverUrl);
@@ -818,9 +829,57 @@ export default function PlanScreen() {
           </>
         )}
 
-        {/* SYSTEM TAB — Clean, zero theme switcher fluff */}
+        {/* SYSTEM TAB — Profile greeting, Statements & Backend server */}
         {section === 'SYSTEM' && (
           <>
+            <SectionHeader title="Profile" compact />
+            <GroupedCard>
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Display name (for Home greeting)
+                </Text>
+                <View style={styles.inlineInputRow}>
+                  <TextInput
+                    value={nameInput}
+                    onChangeText={setNameInput}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    returnKeyType="done"
+                    onSubmitEditing={async () => {
+                      await setDisplayName(nameInput);
+                      hapticSuccess();
+                      setNotice({ ok: true, text: 'Greeting name saved.' });
+                    }}
+                    placeholder="Your first name"
+                    placeholderTextColor={theme.tertiaryLabel}
+                    style={[
+                      styles.formInput,
+                      styles.flexOne,
+                      { color: theme.label },
+                    ]}
+                  />
+                  {nameInput.trim() !== displayName && (
+                    <Pressable
+                      onPress={async () => {
+                        await setDisplayName(nameInput);
+                        hapticSuccess();
+                        setNotice({ ok: true, text: 'Greeting name saved.' });
+                      }}
+                      hitSlop={8}>
+                      <Text
+                        style={[
+                          styles.actionLinkText,
+                          { color: theme.tint },
+                        ]}>
+                        Save
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </GroupedCard>
+
             <SectionHeader title="Statements" compact />
             <GroupedCard>
               <Pressable
@@ -1261,6 +1320,11 @@ const styles = StyleSheet.create({
   formInput: {
     fontSize: 16,
     paddingVertical: 2,
+  },
+  inlineInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   presetWrap: {
     flexDirection: 'row',
