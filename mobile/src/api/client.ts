@@ -224,6 +224,8 @@ export interface TransactionSearchParams {
   to?: string;
   categoryId?: number | null;
   entryType?: EntryType | null;
+  spendingGroup?: SpendingGroup | null;
+  displayName?: string;
   search?: string;
   pendingOnly?: boolean;
   recurringOnly?: boolean;
@@ -242,6 +244,10 @@ export async function listTransactions(
   if (params.to) sp.set('to', params.to);
   if (params.categoryId != null) sp.set('categoryId', String(params.categoryId));
   if (params.entryType) sp.set('entryType', params.entryType);
+  if (params.spendingGroup) sp.set('spendingGroup', params.spendingGroup);
+  if (params.displayName && params.displayName.trim()) {
+    sp.set('displayName', params.displayName.trim());
+  }
   if (params.search && params.search.trim()) sp.set('search', params.search.trim());
   if (params.pendingOnly) sp.set('pendingOnly', 'true');
   if (params.recurringOnly) sp.set('recurringOnly', 'true');

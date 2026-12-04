@@ -86,6 +86,9 @@ class DataIntegrityCleanupIntegrationTest {
                 24,9999000001,2026-11-25,2026-11-25 06:00,Netflix.com Los Gatos (Card 1234),NETFLIX.COM,Entertainment,Digital Subscriptions,,-99.00,,11171.42
                 25,9999000001,2026-11-26,2026-11-26 06:00,Google *YouTube Music (Card 1234),GOOGLE *YOUTUBE MUSIC,Entertainment,Digital Subscriptions,,-59.99,,11111.43
                 26,9999000001,2026-11-27,2026-11-27 10:00,Banking App Payment: Campus Barber,BANKING APP PAYMENT BARBER,Other,Uncategorised,,-120.00,,10991.43
+                27,9999000001,2026-11-27,2026-11-27 18:00,Uber Eats Johannesburg (Card 1234),UBER EATS JOHANNESBURG ZA,Food,Takeaways,,-140.00,,10851.43
+                28,9999000001,2026-11-28,2026-11-28 09:00,Uber *Trip Help.Uber.Com (Card 1234),UBER *TRIP ZA,Transport,Other Transport,,-75.00,,10776.43
+                29,9999000001,2026-11-28,2026-11-28 06:00,Google *Google One (Card 1234),GOOGLE *GOOGLE ONE STORAGE,Entertainment,Digital Subscriptions,,-39.00,,10737.43
                 """;
 
         // 1. Upload runs the full cleanup pipeline AUTOMATICALLY (no manual button needed!)
@@ -103,10 +106,9 @@ class DataIntegrityCleanupIntegrationTest {
         assertThat(novDash.excludedDepositsCents()).isEqualTo(35_000L); // R350 friend PayShap excluded cleanly
 
         // 3. Verify Outgoing P2P transfers auto-grouped into Transfers & Lending (NOT inflating Wants!)
-        //    Nov spending = KFC (R89.90) + Netflix (R99) + YouTube (R59.99) = R248.89
-        //    (Friend Lerato -R400, PayShap -R250, Barber -R120 all excluded by default as Transfers & Lending)
-        assertThat(novDash.wantsSpentCents()).isEqualTo(8_990L); // ONLY KFC!
-        assertThat(novDash.essentialSpentCents()).isEqualTo(15_899L); // Netflix + YouTube
+        //    Nov spending = KFC (R89.90) + Uber Eats (R140) in Wants; Netflix (R99) + YouTube (R59.99) + Uber Trip (R75) + Google One (R39) in Essentials
+        assertThat(novDash.wantsSpentCents()).isEqualTo(8_990L + 14_000L);
+        assertThat(novDash.essentialSpentCents()).isEqualTo(15_899L + 7_500L + 3_900L);
 
         //    User taps Campus Barber transfer to count it as Shopping & Personal -> locks and updates Wants!
         BankTransaction barber = txRepo.findAll().stream()
@@ -121,13 +123,13 @@ class DataIntegrityCleanupIntegrationTest {
         dataCleanupService.reapplyAllClean(); // locked user override must survive re-clean!
 
         SafeToSpendResponse afterBarber = budgetService.computeSafeToSpend("2026-11", today);
-        assertThat(afterBarber.wantsSpentCents()).isEqualTo(8_990L + 12_000L);
+        assertThat(afterBarber.wantsSpentCents()).isEqualTo(8_990L + 14_000L + 12_000L);
 
         // 4. Verify Strict Digital Subscriptions ONLY (45-day active window):
         //    - KFC bought 6 consecutive months at R89.90 -> NEVER recurring, NEVER a subscription!
         //    - DSTV paid twice months ago -> NEVER recurring, NEVER a subscription!
         //    - Spotify last billed 3+ months ago -> dropped by 45-day active window!
-        //    - Active within 45 days: Netflix (paid), YouTube (paid), Google Gemini (unpaid in Nov), Uber One (unpaid in Nov)!
+        //    - Active within 45 days: Netflix, YouTube, Google One, Google Gemini, Uber One!
         List<BankTransaction> kfcRows = txRepo.findAll().stream()
                 .filter(tx -> tx.getDescription().contains("KFC"))
                 .toList();
@@ -140,8 +142,8 @@ class DataIntegrityCleanupIntegrationTest {
 
         List<SubscriptionScheduleItem> subs = afterBarber.upcomingSubscriptions();
         List<String> subNames = subs.stream().map(SubscriptionScheduleItem::merchant).toList();
-        assertThat(subNames).containsExactlyInAnyOrder("Netflix", "YouTube", "Google Gemini", "Uber One");
-        assertThat(subNames).doesNotContain("KFC Braamfontein", "DSTV BoxOffice", "Spotify");
+        assertThat(subNames).containsExactlyInAnyOrder("Netflix", "YouTube", "Google One", "Google Gemini", "Uber One");
+        assertThat(subNames).doesNotContain("KFC Braamfontein", "DSTV BoxOffice", "Spotify", "Uber", "Uber Eats");
 
         // Verify paid vs still-due accuracy
         assertThat(subs).filteredOn(s -> s.merchant().equals("Netflix")).first().extracting(SubscriptionScheduleItem::paidThisCycle).isEqualTo(true);
@@ -178,5 +180,45 @@ class DataIntegrityCleanupIntegrationTest {
                 });
         assertThat(cleanStats.stingReport().concreteExamples()).isNotEmpty();
         assertThat(cleanStats.stingReport().concreteExamples().getFirst().title()).contains("KFC");
+
+        // 7. Verify Parent-Company Isolation (Uber One != Uber Eats != Uber; Google One != YouTube)
+        //    AND exact 1:1 count/total match between Top Wants card and scoped drilldown query!
+        var uberOneOnly = transactionService.searchTransactions(
+                null, null, null, com.randsafe.domain.EntryType.EXPENSE, null, "Uber One", null, null, true, null, "date_desc", 0, 50);
+        assertThat(uberOneOnly.totalElements()).isEqualTo(1);
+        assertThat(uberOneOnly.totalAmountCents()).isEqualTo(-4_999L);
+
+        var googleOneOnly = transactionService.searchTransactions(
+                null, null, null, com.randsafe.domain.EntryType.EXPENSE, null, "Google One", null, null, true, null, "date_desc", 0, 50);
+        assertThat(googleOneOnly.totalElements()).isEqualTo(1);
+        assertThat(googleOneOnly.totalAmountCents()).isEqualTo(-3_900L);
+
+        var youtubeOnly = transactionService.searchTransactions(
+                null, null, null, com.randsafe.domain.EntryType.EXPENSE, null, "YouTube", null, null, true, null, "date_desc", 0, 50);
+        assertThat(youtubeOnly.totalElements()).isEqualTo(1);
+        assertThat(youtubeOnly.totalAmountCents()).isEqualTo(-5_999L);
+
+        // 3-month window Top Wants vs Drilldown 1:1 match
+        AnalyticsSummaryResponse threeMonth = analyticsService.buildSummary("2026-11", 3, today);
+        var kfcTop = threeMonth.moneyLeaks().topImpulseMerchants().stream()
+                .filter(m -> m.merchant().equals("KFC"))
+                .findFirst()
+                .orElseThrow();
+        var kfcDrilldown = transactionService.searchTransactions(
+                threeMonth.windowStart(),
+                threeMonth.windowEnd(),
+                null,
+                com.randsafe.domain.EntryType.EXPENSE,
+                com.randsafe.domain.SpendingGroup.WANT,
+                kfcTop.merchant(),
+                null,
+                null,
+                null,
+                null,
+                "date_desc",
+                0,
+                50);
+        assertThat(kfcDrilldown.totalElements()).isEqualTo(kfcTop.swipeCount());
+        assertThat(Math.abs(kfcDrilldown.totalAmountCents())).isEqualTo(kfcTop.totalSpentCents());
     }
 }

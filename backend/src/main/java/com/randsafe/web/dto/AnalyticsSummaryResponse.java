@@ -1,9 +1,12 @@
 package com.randsafe.web.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public record AnalyticsSummaryResponse(
         String cycleKey,
+        LocalDate windowStart,
+        LocalDate windowEnd,
         int monthsAnalyzed,
         int cyclesWithData,
         long avgMonthlyEssentialCents,

@@ -5,6 +5,7 @@ import com.randsafe.domain.Category;
 import com.randsafe.domain.EntryType;
 import com.randsafe.domain.RuleMatchField;
 import com.randsafe.domain.RuleMatchType;
+import com.randsafe.domain.SpendingGroup;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CategoryRepository;
 import com.randsafe.repository.CoachInsightCacheRepository;
@@ -57,6 +58,8 @@ public class TransactionService {
             LocalDate to,
             Long categoryId,
             EntryType entryType,
+            SpendingGroup spendingGroup,
+            String displayName,
             String search,
             Boolean pendingOnly,
             Boolean recurringOnly,
@@ -81,6 +84,13 @@ public class TransactionService {
             if (entryType != null) {
                 conditions.add(cb.equal(root.get("entryType"), entryType));
             }
+            if (spendingGroup != null) {
+                conditions.add(cb.equal(root.get("category").get("spendingGroup"), spendingGroup));
+            }
+            if (displayName != null && !displayName.isBlank()) {
+                String exactLower = displayName.trim().toLowerCase(Locale.ROOT);
+                conditions.add(cb.equal(cb.lower(cb.coalesce(root.get("displayName"), "")), exactLower));
+            }
             if (Boolean.TRUE.equals(pendingOnly)) {
                 conditions.add(cb.isTrue(root.get("pending")));
             }
@@ -103,7 +113,11 @@ public class TransactionService {
 
         Sort sort = resolveSort(sortBy);
         PageRequest pageable = PageRequest.of(clampedPage, clampedSize, sort);
-        return PagedResponse.from(txRepo.findAll(filter, pageable).map(TransactionDto::from));
+        var paged = txRepo.findAll(filter, pageable).map(TransactionDto::from);
+        long totalSignedCents = txRepo.findAll(filter).stream()
+                .mapToLong(BankTransaction::getAmountCents)
+                .sum();
+        return PagedResponse.from(paged, totalSignedCents);
     }
 
     private Sort resolveSort(String sortBy) {

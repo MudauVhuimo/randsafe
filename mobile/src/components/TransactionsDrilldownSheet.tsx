@@ -77,6 +77,7 @@ export function TransactionsDrilldownSheet({
 
   const [items, setItems] = useState<TransactionDto[]>([]);
   const [totalElements, setTotalElements] = useState(0);
+  const [serverTotalCents, setServerTotalCents] = useState<number | null>(null);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -91,11 +92,12 @@ export function TransactionsDrilldownSheet({
     setLoading(true);
     try {
       const [res, cats] = await Promise.all([
-        listTransactions(apiConfig, { ...query.params, page: 0, size: 80 }),
+        listTransactions(apiConfig, { ...query.params, page: 0, size: 200 }),
         listCategories(apiConfig).catch(() => [] as CategoryDto[]),
       ]);
       setItems(res.items);
       setTotalElements(res.totalElements);
+      setServerTotalCents(res.totalAmountCents ?? null);
       if (cats.length > 0) setCategories(cats);
     } finally {
       setLoading(false);
@@ -109,7 +111,8 @@ export function TransactionsDrilldownSheet({
     }
   }, [query, loadItems]);
 
-  const totalSignedCents = items.reduce((acc, t) => acc + t.amountCents, 0);
+  const totalSignedCents =
+    serverTotalCents ?? items.reduce((acc, t) => acc + t.amountCents, 0);
 
   const hasChanged =
     editingTx !== null &&

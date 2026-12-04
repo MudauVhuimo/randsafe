@@ -71,6 +71,7 @@ export interface PagedResponse<T> {
   size: number;
   totalElements: number;
   totalPages: number;
+  totalAmountCents?: number | null;
 }
 
 export interface ImportSummaryResponse {
@@ -307,6 +308,8 @@ export interface StingReport {
 
 export interface AnalyticsSummaryResponse {
   cycleKey: string;
+  windowStart: string;
+  windowEnd: string;
   monthsAnalyzed: number;
   cyclesWithData: number;
   avgMonthlyEssentialCents: number;

@@ -8,14 +8,20 @@ public record PagedResponse<T>(
         int page,
         int size,
         long totalElements,
-        int totalPages) {
+        int totalPages,
+        Long totalAmountCents) {
 
     public static <T> PagedResponse<T> from(Page<T> springPage) {
+        return from(springPage, null);
+    }
+
+    public static <T> PagedResponse<T> from(Page<T> springPage, Long totalAmountCents) {
         return new PagedResponse<>(
                 springPage.getContent(),
                 springPage.getNumber(),
                 springPage.getSize(),
                 springPage.getTotalElements(),
-                springPage.getTotalPages());
+                springPage.getTotalPages(),
+                totalAmountCents);
     }
 }

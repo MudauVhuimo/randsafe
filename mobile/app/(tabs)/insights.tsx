@@ -360,6 +360,8 @@ export default function InsightsScreen() {
                             title: item.category.name,
                             subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo across ${data.cyclesWithData} cycles`,
                             params: {
+                              from: data.windowStart,
+                              to: data.windowEnd,
                               categoryId: item.category.id,
                               sort: 'date_desc',
                             },
@@ -404,6 +406,8 @@ export default function InsightsScreen() {
                             title: item.category.name,
                             subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo · This cycle ${formatZar(item.currentCycleCents, { wholeRands: true })}`,
                             params: {
+                              from: data.windowStart,
+                              to: data.windowEnd,
                               categoryId: item.category.id,
                               sort: 'date_desc',
                             },
@@ -745,8 +749,10 @@ export default function InsightsScreen() {
                   hapticSelection();
                   setDrilldown({
                     title: 'Swipes under R50',
-                    subtitle: 'Small impulse purchases across your history',
+                    subtitle: `Small impulse purchases (${period}M window)`,
                     params: {
+                      from: data.windowStart,
+                      to: data.windowEnd,
                       entryType: 'EXPENSE',
                       maxAbsAmountCents: 5000,
                       sort: 'date_desc',
@@ -764,8 +770,13 @@ export default function InsightsScreen() {
                   hapticSelection();
                   setDrilldown({
                     title: 'Bank fees',
-                    subtitle: 'Every bank & insufficient funds fee charged',
-                    params: { entryType: 'FEE', sort: 'date_desc' },
+                    subtitle: `Bank & insufficient funds fees (${period}M window)`,
+                    params: {
+                      from: data.windowStart,
+                      to: data.windowEnd,
+                      entryType: 'FEE',
+                      sort: 'date_desc',
+                    },
                   });
                 }}
               />
@@ -779,8 +790,13 @@ export default function InsightsScreen() {
                   hapticSelection();
                   setDrilldown({
                     title: 'Digital subscriptions',
-                    subtitle: 'Confirmed digital & streaming subscriptions',
-                    params: { recurringOnly: true, sort: 'date_desc' },
+                    subtitle: `Confirmed subscriptions (${period}M window)`,
+                    params: {
+                      from: data.windowStart,
+                      to: data.windowEnd,
+                      recurringOnly: true,
+                      sort: 'date_desc',
+                    },
                   });
                 }}
               />
@@ -807,9 +823,12 @@ export default function InsightsScreen() {
                             hapticSelection();
                             setDrilldown({
                               title: m.merchant,
-                              subtitle: `${m.swipeCount} purchases totalling ${formatZar(m.totalSpentCents, { wholeRands: true })}`,
+                              subtitle: `${m.swipeCount} purchases (${period}M window)`,
                               params: {
-                                search: m.searchKeyword || m.merchant,
+                                from: data.windowStart,
+                                to: data.windowEnd,
+                                displayName: m.merchant,
+                                spendingGroup: 'WANT',
                                 entryType: 'EXPENSE',
                                 sort: 'date_desc',
                               },

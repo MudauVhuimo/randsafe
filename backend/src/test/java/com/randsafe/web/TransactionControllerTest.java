@@ -63,6 +63,8 @@ class TransactionControllerTest {
                         eq(LocalDate.of(2026, 12, 21)),
                         eq(1L),
                         eq(EntryType.EXPENSE),
+                        eq(null),
+                        eq(null),
                         eq("checkers"),
                         eq(null),
                         eq(null),
@@ -70,7 +72,7 @@ class TransactionControllerTest {
                         eq("date_desc"),
                         eq(0),
                         eq(20)))
-                .thenReturn(new PagedResponse<>(List.of(sampleTx(txId)), 0, 20, 1, 1));
+                .thenReturn(new PagedResponse<>(List.of(sampleTx(txId)), 0, 20, 1, 1, -18_550L));
 
         mockMvc.perform(get("/api/v1/transactions")
                         .param("from", "2026-11-20")

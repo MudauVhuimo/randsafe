@@ -240,8 +240,13 @@ public class AnalyticsService {
                 headline,
                 concreteExamples);
 
+        LocalDate windowStart = window.isEmpty() ? targetCycle.startDate() : window.getFirst().startDate();
+        LocalDate windowEnd = window.isEmpty() ? targetCycle.endDateInclusive() : window.getLast().endDateInclusive();
+
         return new AnalyticsSummaryResponse(
                 targetCycle.cycleKey(),
+                windowStart,
+                windowEnd,
                 clampedMonths,
                 cyclesWithData,
                 avgMonthlyEssential,

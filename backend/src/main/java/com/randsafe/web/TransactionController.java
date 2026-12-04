@@ -1,6 +1,7 @@
 package com.randsafe.web;
 
 import com.randsafe.domain.EntryType;
+import com.randsafe.domain.SpendingGroup;
 import com.randsafe.service.TransactionService;
 import com.randsafe.web.dto.PagedResponse;
 import com.randsafe.web.dto.RecategoriseRequest;
@@ -34,6 +35,8 @@ public class TransactionController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) EntryType entryType,
+            @RequestParam(required = false) SpendingGroup spendingGroup,
+            @RequestParam(required = false) String displayName,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean pendingOnly,
             @RequestParam(required = false) Boolean recurringOnly,
@@ -42,7 +45,19 @@ public class TransactionController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         return service.searchTransactions(
-                from, to, categoryId, entryType, search, pendingOnly, recurringOnly, maxAbsAmountCents, sort, page, size);
+                from,
+                to,
+                categoryId,
+                entryType,
+                spendingGroup,
+                displayName,
+                search,
+                pendingOnly,
+                recurringOnly,
+                maxAbsAmountCents,
+                sort,
+                page,
+                size);
     }
 
     @GetMapping("/{id}")

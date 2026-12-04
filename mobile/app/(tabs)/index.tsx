@@ -579,7 +579,8 @@ export default function TodayScreen() {
                               title: sub.merchant,
                               subtitle: `Usually debits around day ${sub.typicalDayOfMonth} (${paydayOffset})`,
                               params: {
-                                search: sub.searchKeyword || sub.merchant,
+                                displayName: sub.merchant,
+                                recurringOnly: true,
                                 entryType: 'EXPENSE',
                                 sort: 'date_desc',
                               },
