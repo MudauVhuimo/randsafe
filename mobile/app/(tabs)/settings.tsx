@@ -1,7 +1,9 @@
+import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,9 +37,20 @@ import type {
   RuleMatchType,
   SavingsIntensity,
 } from '@/src/api/types';
+import {
+  GroupedCard,
+  HairlineSeparator,
+  hapticSelection,
+  hapticSuccess,
+  IconBadge,
+  PrimaryButton,
+  SectionHeader,
+  SegmentedControl,
+  SheetHeader,
+} from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
-import { Colors } from '@/src/theme/colors';
-import { formatZar, shiftCycleKey } from '@/src/utils/format';
+import { useTheme } from '@/src/theme/useTheme';
+import { formatCycleLabel, formatZar, shiftCycleKey } from '@/src/utils/format';
 import {
   DEFAULT_REMINDERS,
   loadReminderSettings,
@@ -45,10 +58,17 @@ import {
   syncReminders,
 } from '@/src/utils/notifications';
 
-type SettingsSection = 'PLAN' | 'ENVELOPES' | 'RULES' | 'SERVER';
+type SettingsTab = 'PLAN' | 'CAPS' | 'RULES' | 'SERVER';
 
-const PRESETS = [
-  { label: 'Wi-Fi LAN', url: 'http://10.17.219.44:8080' },
+const SETTINGS_SEGMENTS: { value: SettingsTab; label: string }[] = [
+  { value: 'PLAN', label: 'Plan' },
+  { value: 'CAPS', label: 'Caps' },
+  { value: 'RULES', label: 'Rules' },
+  { value: 'SERVER', label: 'Server' },
+];
+
+const SERVER_PRESETS = [
+  { label: 'Wi-Fi', url: 'http://10.17.219.44:8080' },
   { label: 'Tailscale', url: 'http://100.94.91.112:8080' },
   { label: 'Localhost', url: 'http://localhost:8080' },
 ];
@@ -56,37 +76,39 @@ const PRESETS = [
 const INTENSITY_OPTIONS: {
   key: SavingsIntensity;
   title: string;
-  pct: number;
-  desc: string;
+  subtitle: string;
 }[] = [
   {
     key: 'BALANCED',
-    title: 'Balanced',
-    pct: 40,
-    desc: 'Locks 40% of saveable surplus after essentials',
+    title: 'Balanced · 40%',
+    subtitle: 'Saves 40% of surplus after essential spending',
   },
   {
     key: 'FOCUSED',
-    title: 'Focused',
-    pct: 60,
-    desc: 'Locks 60% of saveable surplus — recommended default',
+    title: 'Focused · 60%',
+    subtitle: 'Saves 60% of surplus after essential spending',
   },
   {
     key: 'STRICT',
-    title: 'Strict',
-    pct: 75,
-    desc: 'Locks 75% of saveable surplus for aggressive goals',
+    title: 'Strict · 75%',
+    subtitle: 'Saves 75% of surplus after essential spending',
   },
 ];
 
-const MATCH_FIELDS: RuleMatchField[] = [
-  'ANY',
-  'DESCRIPTION',
-  'ORIGINAL_DESCRIPTION',
+const MATCH_FIELDS: { value: RuleMatchField; label: string }[] = [
+  { value: 'ANY', label: 'Any' },
+  { value: 'DESCRIPTION', label: 'Merchant' },
+  { value: 'ORIGINAL_DESCRIPTION', label: 'Original' },
 ];
-const MATCH_TYPES: RuleMatchType[] = ['CONTAINS', 'STARTS_WITH', 'REGEX'];
+
+const MATCH_TYPES: { value: RuleMatchType; label: string }[] = [
+  { value: 'CONTAINS', label: 'Contains' },
+  { value: 'STARTS_WITH', label: 'Starts with' },
+  { value: 'REGEX', label: 'Regex' },
+];
 
 export default function SettingsScreen() {
+  const theme = useTheme();
   const {
     serverUrl,
     apiKey,
@@ -97,12 +119,12 @@ export default function SettingsScreen() {
     bumpDataVersion,
   } = useAppConfig();
 
-  const [section, setSection] = useState<SettingsSection>('PLAN');
-  const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(
+  const [section, setSection] = useState<SettingsTab>('PLAN');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null
   );
 
-  // Plan State
+  // Plan state
   const [cycleStartDay, setCycleStartDay] = useState(22);
   const [adjustFriday, setAdjustFriday] = useState(true);
   const [includePending, setIncludePending] = useState(true);
@@ -111,22 +133,22 @@ export default function SettingsScreen() {
   const [reminders, setReminders] =
     useState<ReminderSettings>(DEFAULT_REMINDERS);
 
-  // Categories, Envelopes & Rules
+  // Categories, Caps & Rules
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [envelopes, setEnvelopes] = useState<BudgetEnvelopeDto[]>([]);
   const [rules, setRules] = useState<CategoryRuleDto[]>([]);
   const [reapplying, setReapplying] = useState(false);
 
-  // Envelope Modal
-  const [envModalOpen, setEnvModalOpen] = useState(false);
+  // Cap Sheet
+  const [capSheetOpen, setCapSheetOpen] = useState(false);
   const [envCycleKey, setEnvCycleKey] = useState('');
   const [envCategoryId, setEnvCategoryId] = useState<number | null>(null);
-  const [envLimitRands, setEnvLimitRands] = useState('600');
+  const [envLimitRands, setEnvLimitRands] = useState('500');
   const [envAlertPct, setEnvAlertPct] = useState(80);
-  const [savingEnv, setSavingEnv] = useState(false);
+  const [savingCap, setSavingCap] = useState(false);
 
-  // Rule Modal
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  // Rule Sheet
+  const [ruleSheetOpen, setRuleSheetOpen] = useState(false);
   const [ruleCatId, setRuleCatId] = useState<number | null>(null);
   const [ruleField, setRuleField] = useState<RuleMatchField>('ANY');
   const [ruleType, setRuleType] = useState<RuleMatchType>('CONTAINS');
@@ -134,7 +156,7 @@ export default function SettingsScreen() {
   const [rulePriority, setRulePriority] = useState('10');
   const [savingRule, setSavingRule] = useState(false);
 
-  // Server Tab
+  // Server state
   const [urlInput, setUrlInput] = useState(serverUrl);
   const [keyInput, setKeyInput] = useState(apiKey);
   const [testingServer, setTestingServer] = useState(false);
@@ -175,17 +197,9 @@ export default function SettingsScreen() {
         setRuleCatId((prev) => prev ?? cats[0].id);
       }
     } catch {
-      // Server offline; user can still switch to Server tab
+      // Allow switching to Server tab while offline
     }
   }, [apiConfig, envCycleKey, isHydrated]);
-
-  function openEditEnvelope(env: BudgetEnvelopeDto) {
-    setEnvCategoryId(env.category.id);
-    setEnvCycleKey(env.cycleKey);
-    setEnvLimitRands(String(Math.round(env.limitCents / 100)));
-    setEnvAlertPct(env.alertThresholdPct);
-    setEnvModalOpen(true);
-  }
 
   useEffect(() => {
     void loadBackendConfig();
@@ -193,7 +207,7 @@ export default function SettingsScreen() {
 
   async function handleSavePlan() {
     setSavingPlan(true);
-    setBanner(null);
+    setNotice(null);
     try {
       await updateBudgetSettings(apiConfig, {
         cycleStartDay,
@@ -201,12 +215,13 @@ export default function SettingsScreen() {
         savingsIntensity: intensity,
         includePendingInSafeToSpend: includePending,
       });
+      hapticSuccess();
       bumpDataVersion();
-      setBanner({ ok: true, text: 'Payday & auto-save plan updated.' });
+      setNotice({ ok: true, text: 'Plan settings saved.' });
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to save plan',
+        text: err instanceof Error ? err.message : 'Unable to save plan',
       });
     } finally {
       setSavingPlan(false);
@@ -221,21 +236,30 @@ export default function SettingsScreen() {
     setReminders(next);
     const res = await syncReminders(next, cycleStartDay);
     if (!res.ok && res.error) {
-      setBanner({ ok: false, text: res.error });
+      setNotice({ ok: false, text: res.error });
     } else {
-      setBanner({ ok: true, text: 'Notification schedule updated.' });
+      setNotice({ ok: true, text: 'Reminders updated.' });
     }
   }
 
-  async function handleSaveEnvelope() {
+  function openEditCap(env: BudgetEnvelopeDto) {
+    hapticSelection();
+    setEnvCategoryId(env.category.id);
+    setEnvCycleKey(env.cycleKey);
+    setEnvLimitRands(String(Math.round(env.limitCents / 100)));
+    setEnvAlertPct(env.alertThresholdPct);
+    setCapSheetOpen(true);
+  }
+
+  async function handleSaveCap() {
     if (envCategoryId == null) return;
     const rands = Number(envLimitRands.replace(/[^0-9.]/g, ''));
     if (Number.isNaN(rands) || rands < 0) {
-      setBanner({ ok: false, text: 'Enter a valid Rand limit.' });
+      setNotice({ ok: false, text: 'Enter a valid Rand limit.' });
       return;
     }
-    setSavingEnv(true);
-    setBanner(null);
+    setSavingCap(true);
+    setNotice(null);
     try {
       await upsertEnvelope(apiConfig, {
         categoryId: envCategoryId,
@@ -243,45 +267,48 @@ export default function SettingsScreen() {
         limitCents: Math.round(rands * 100),
         alertThresholdPct: envAlertPct,
       });
-      setEnvModalOpen(false);
+      setCapSheetOpen(false);
+      hapticSuccess();
       bumpDataVersion();
-      setBanner({ ok: true, text: `Saved envelope for ${envCycleKey}.` });
+      setNotice({ ok: true, text: 'Spending cap saved.' });
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to save envelope',
+        text: err instanceof Error ? err.message : 'Unable to save cap',
       });
     } finally {
-      setSavingEnv(false);
+      setSavingCap(false);
     }
   }
 
-  async function handleDeleteEnvelope(id: number) {
+  async function handleDeleteCap(id: number) {
+    hapticSelection();
     try {
       await deleteEnvelope(apiConfig, id);
       bumpDataVersion();
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to delete envelope',
+        text: err instanceof Error ? err.message : 'Unable to delete cap',
       });
     }
   }
 
   async function handleReapplyRules() {
     setReapplying(true);
-    setBanner(null);
+    setNotice(null);
     try {
       const res = await reapplyRules(apiConfig);
+      hapticSuccess();
       bumpDataVersion();
-      setBanner({
+      setNotice({
         ok: true,
-        text: `Evaluated ${res.evaluatedTransactions} unlocked transactions — updated ${res.updatedTransactions}.`,
+        text: `Checked ${res.evaluatedTransactions} unlocked transactions, updated ${res.updatedTransactions}.`,
       });
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to reapply rules',
+        text: err instanceof Error ? err.message : 'Unable to reapply rules',
       });
     } finally {
       setReapplying(false);
@@ -291,7 +318,7 @@ export default function SettingsScreen() {
   async function handleCreateRule() {
     if (ruleCatId == null || !rulePattern.trim()) return;
     setSavingRule(true);
-    setBanner(null);
+    setNotice(null);
     try {
       await createRule(apiConfig, {
         categoryId: ruleCatId,
@@ -302,13 +329,14 @@ export default function SettingsScreen() {
         active: true,
       });
       setRulePattern('');
-      setRuleModalOpen(false);
+      setRuleSheetOpen(false);
+      hapticSuccess();
       bumpDataVersion();
-      setBanner({ ok: true, text: 'Categorisation rule created.' });
+      setNotice({ ok: true, text: 'Merchant rule added.' });
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to create rule',
+        text: err instanceof Error ? err.message : 'Unable to create rule',
       });
     } finally {
       setSavingRule(false);
@@ -316,31 +344,33 @@ export default function SettingsScreen() {
   }
 
   async function handleDeleteRule(id: number) {
+    hapticSelection();
     try {
       await deleteRule(apiConfig, id);
       bumpDataVersion();
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to delete rule',
+        text: err instanceof Error ? err.message : 'Unable to delete rule',
       });
     }
   }
 
   async function handleSaveServer() {
     setTestingServer(true);
-    setBanner(null);
+    setNotice(null);
     setHealth(null);
     try {
       await setServerConfig(urlInput, keyInput);
       const res = await checkHealth(urlInput, keyInput);
       setHealth(res);
-      setBanner({
+      hapticSuccess();
+      setNotice({
         ok: true,
         text: `Connected to ${res.app} v${res.version}.`,
       });
     } catch (err) {
-      setBanner({
+      setNotice({
         ok: false,
         text: err instanceof Error ? err.message : 'Unable to reach API',
       });
@@ -350,162 +380,220 @@ export default function SettingsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Settings</Text>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: theme.groupedBg }]}
+      edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}>
+        <Text style={[styles.largeTitle, { color: theme.label }]}>
+          Settings
+        </Text>
 
-        {/* Segmented Control */}
-        <View style={styles.segmentRow}>
-          {(['PLAN', 'ENVELOPES', 'RULES', 'SERVER'] as SettingsSection[]).map(
-            (tab) => {
-              const active = section === tab;
-              return (
-                <Pressable
-                  key={tab}
-                  onPress={() => {
-                    setBanner(null);
-                    setSection(tab);
-                  }}
-                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}>
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      active && styles.segmentTextActive,
-                    ]}>
-                    {tab}
-                  </Text>
-                </Pressable>
-              );
-            }
-          )}
-        </View>
+        <SegmentedControl
+          options={SETTINGS_SEGMENTS}
+          value={section}
+          onChange={(next) => {
+            setNotice(null);
+            setSection(next);
+          }}
+        />
 
-        {banner && (
-          <View
-            style={[
-              styles.banner,
-              banner.ok ? styles.bannerOk : styles.bannerErr,
-            ]}>
+        {notice && (
+          <GroupedCard style={styles.noticeRow}>
+            <SymbolView
+              name={
+                notice.ok
+                  ? {
+                      ios: 'checkmark.circle.fill',
+                      android: 'check_circle',
+                      web: 'check_circle',
+                    }
+                  : {
+                      ios: 'exclamationmark.triangle.fill',
+                      android: 'warning',
+                      web: 'warning',
+                    }
+              }
+              tintColor={notice.ok ? theme.positive : theme.destructive}
+              size={18}
+            />
             <Text
-              style={banner.ok ? styles.bannerOkText : styles.bannerErrText}>
-              {banner.text}
+              style={[
+                styles.footnote,
+                styles.flexOne,
+                { color: notice.ok ? theme.label : theme.destructive },
+              ]}>
+              {notice.text}
             </Text>
-          </View>
+          </GroupedCard>
         )}
 
-        {/* PLAN SECTION */}
+        {/* PLAN TAB */}
         {section === 'PLAN' && (
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Payday &amp; Auto-Save Plan</Text>
-
-              <View style={styles.rowBetween}>
+            <SectionHeader title="Payday schedule" />
+            <GroupedCard>
+              <View style={styles.settingsRow}>
                 <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>Allowance Payday Day</Text>
-                  <Text style={styles.rowSub}>Day of month (1–28)</Text>
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Payday day
+                  </Text>
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Day {cycleStartDay} of each month
+                  </Text>
                 </View>
-                <View style={styles.stepper}>
+                <View
+                  style={[
+                    styles.stepper,
+                    { backgroundColor: theme.surfaceSecondary },
+                  ]}>
                   <Pressable
-                    onPress={() => setCycleStartDay((d) => Math.max(1, d - 1))}
-                    style={styles.stepBtn}>
-                    <Text style={styles.stepBtnText}>-</Text>
+                    onPress={() => {
+                      hapticSelection();
+                      setCycleStartDay((d) => Math.max(1, d - 1));
+                    }}
+                    style={styles.stepperBtn}>
+                    <SymbolView
+                      name={{ ios: 'minus', android: 'remove', web: 'remove' }}
+                      tintColor={theme.label}
+                      size={14}
+                    />
                   </Pressable>
-                  <Text style={styles.dayValue}>{cycleStartDay}</Text>
+                  <View
+                    style={[
+                      styles.stepperDivider,
+                      { backgroundColor: theme.separator },
+                    ]}
+                  />
                   <Pressable
-                    onPress={() => setCycleStartDay((d) => Math.min(28, d + 1))}
-                    style={styles.stepBtn}>
-                    <Text style={styles.stepBtnText}>+</Text>
+                    onPress={() => {
+                      hapticSelection();
+                      setCycleStartDay((d) => Math.min(28, d + 1));
+                    }}
+                    style={styles.stepperBtn}>
+                    <SymbolView
+                      name={{ ios: 'plus', android: 'add', web: 'add' }}
+                      tintColor={theme.label}
+                      size={14}
+                    />
                   </Pressable>
                 </View>
               </View>
 
-              <View style={styles.rowBetween}>
+              <HairlineSeparator insetLeft={16} />
+
+              <View style={styles.settingsRow}>
                 <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>
-                    Shift Weekend Payday to Friday
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Shift weekend payday to Friday
                   </Text>
-                  <Text style={styles.rowSub}>
-                    Moves Sat/Sun payday to preceding Friday
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Moves Saturday or Sunday to the preceding Friday
                   </Text>
                 </View>
                 <Switch
                   value={adjustFriday}
                   onValueChange={setAdjustFriday}
                   trackColor={{
-                    false: Colors.borderStrong,
-                    true: Colors.emerald,
+                    false: theme.surfaceSecondary,
+                    true: theme.tint,
                   }}
-                  thumbColor={Colors.text}
                 />
               </View>
 
-              <View style={styles.rowBetween}>
+              <HairlineSeparator insetLeft={16} />
+
+              <View style={styles.settingsRow}>
                 <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>
-                    Include Pending Swipes in Safe-to-Spend
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Count pending swipes
                   </Text>
-                  <Text style={styles.rowSub}>
-                    Deducts unposted Capitec card holds immediately
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Deducts unposted Capitec holds from Safe to Spend
                   </Text>
                 </View>
                 <Switch
                   value={includePending}
                   onValueChange={setIncludePending}
                   trackColor={{
-                    false: Colors.borderStrong,
-                    true: Colors.emerald,
+                    false: theme.surfaceSecondary,
+                    true: theme.tint,
                   }}
-                  thumbColor={Colors.text}
                 />
               </View>
+            </GroupedCard>
 
-              <Text style={styles.sectionSubLabel}>
-                NON-CHEATABLE SAVINGS TIER
-              </Text>
-              <View style={styles.tierList}>
-                {INTENSITY_OPTIONS.map((opt) => {
-                  const selected = intensity === opt.key;
-                  return (
+            <SectionHeader title="Savings intensity" />
+            <GroupedCard>
+              {INTENSITY_OPTIONS.map((opt, idx) => {
+                const selected = intensity === opt.key;
+                return (
+                  <React.Fragment key={opt.key}>
+                    {idx > 0 && <HairlineSeparator insetLeft={16} />}
                     <Pressable
-                      key={opt.key}
-                      onPress={() => setIntensity(opt.key)}
-                      style={[
-                        styles.tierCard,
-                        selected && styles.tierCardSelected,
-                      ]}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.tierTitle}>{opt.title}</Text>
-                        <Text style={styles.tierPct}>
-                          {opt.pct}% of surplus
+                      onPress={() => {
+                        hapticSelection();
+                        setIntensity(opt.key);
+                      }}
+                      style={styles.settingsRow}>
+                      <View style={styles.flexOne}>
+                        <Text style={[styles.rowTitle, { color: theme.label }]}>
+                          {opt.title}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.footnote,
+                            { color: theme.secondaryLabel },
+                          ]}>
+                          {opt.subtitle}
                         </Text>
                       </View>
-                      <Text style={styles.rowSub}>{opt.desc}</Text>
+                      {selected && (
+                        <SymbolView
+                          name={{
+                            ios: 'checkmark',
+                            android: 'check',
+                            web: 'check',
+                          }}
+                          tintColor={theme.tint}
+                          size={16}
+                        />
+                      )}
                     </Pressable>
-                  );
-                })}
-              </View>
+                  </React.Fragment>
+                );
+              })}
+            </GroupedCard>
 
-              <Pressable
-                onPress={handleSavePlan}
-                disabled={savingPlan}
-                style={styles.primaryBtn}>
-                {savingPlan ? (
-                  <ActivityIndicator color={Colors.emeraldBg} />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Save Plan Settings</Text>
-                )}
-              </Pressable>
-            </View>
+            <PrimaryButton
+              label="Save plan"
+              onPress={handleSavePlan}
+              loading={savingPlan}
+            />
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Local iPhone Reminders</Text>
-              <View style={styles.rowBetween}>
+            <SectionHeader title="Reminders" />
+            <GroupedCard>
+              <View style={styles.settingsRow}>
+                <IconBadge
+                  name={{
+                    ios: 'bell.fill',
+                    android: 'notifications',
+                    web: 'notifications',
+                  }}
+                  color={theme.tint}
+                  backgroundColor={theme.tintSoft}
+                />
                 <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>
-                    Sunday CSV Check-In (18:00)
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Sunday CSV check-in
                   </Text>
-                  <Text style={styles.rowSub}>
-                    Weekly 60-second reminder to sync your Capitec statement
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Every Sunday at 18:00
                   </Text>
                 </View>
                 <Switch
@@ -514,20 +602,31 @@ export default function SettingsScreen() {
                     handleToggleReminder('weeklyCheckIn', v)
                   }
                   trackColor={{
-                    false: Colors.borderStrong,
-                    true: Colors.emerald,
+                    false: theme.surfaceSecondary,
+                    true: theme.tint,
                   }}
-                  thumbColor={Colors.text}
                 />
               </View>
 
-              <View style={styles.rowBetween}>
+              <HairlineSeparator insetLeft={60} />
+
+              <View style={styles.settingsRow}>
+                <IconBadge
+                  name={{
+                    ios: 'calendar',
+                    android: 'schedule',
+                    web: 'schedule',
+                  }}
+                  color={theme.blue}
+                  backgroundColor={theme.blueSoft}
+                />
                 <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>
-                    Payday Morning Plan (Day {cycleStartDay} • 08:30)
+                  <Text style={[styles.rowTitle, { color: theme.label }]}>
+                    Payday split reminder
                   </Text>
-                  <Text style={styles.rowSub}>
-                    Check your Lock / Card / Cash split before spending
+                  <Text
+                    style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                    Day {cycleStartDay} at 08:30
                   </Text>
                 </View>
                 <Switch
@@ -536,364 +635,547 @@ export default function SettingsScreen() {
                     handleToggleReminder('paydayReminder', v)
                   }
                   trackColor={{
-                    false: Colors.borderStrong,
-                    true: Colors.emerald,
+                    false: theme.surfaceSecondary,
+                    true: theme.tint,
                   }}
-                  thumbColor={Colors.text}
                 />
               </View>
-            </View>
+            </GroupedCard>
           </>
         )}
 
-        {/* ENVELOPES SECTION */}
-        {section === 'ENVELOPES' && (
-          <View style={styles.card}>
-            <View style={styles.rowBetween}>
-              <View style={styles.stepper}>
-                <Pressable
-                  onPress={() =>
-                    setEnvCycleKey((k) => (k ? shiftCycleKey(k, -1) : k))
-                  }
-                  style={styles.stepBtn}>
-                  <Text style={styles.stepBtnText}>◀</Text>
-                </Pressable>
-                <Text style={styles.cardTitle}>
-                  Envelopes ({envCycleKey || '...'})
-                </Text>
-                <Pressable
-                  onPress={() =>
-                    setEnvCycleKey((k) => (k ? shiftCycleKey(k, 1) : k))
-                  }
-                  style={styles.stepBtn}>
-                  <Text style={styles.stepBtnText}>▶</Text>
-                </Pressable>
-              </View>
-              <Pressable
-                onPress={() => setEnvModalOpen(true)}
-                style={styles.smallPrimaryBtn}>
-                <Text style={styles.smallPrimaryText}>+ Add Cap</Text>
-              </Pressable>
-            </View>
-
-            {envelopes.length === 0 ? (
-              <Text style={styles.rowSub}>
-                No category caps set for {envCycleKey}. Add a cap (e.g.
-                Takeaways R300) to get early alerts on the Home tab.
-              </Text>
-            ) : (
-              envelopes.map((env) => (
-                <Pressable
-                  key={env.id}
-                  onPress={() => openEditEnvelope(env)}
-                  style={styles.itemRow}>
-                  <View
-                    style={[
-                      styles.dot,
-                      { backgroundColor: env.category.colorHex },
-                    ]}
-                  />
-                  <View style={styles.flexOne}>
-                    <Text style={styles.rowTitle}>{env.category.name}</Text>
-                    <Text style={styles.rowSub}>
-                      Cap: {formatZar(env.limitCents, { wholeRands: true })} •
-                      Warn at {env.alertThresholdPct}% (tap to edit)
-                    </Text>
-                  </View>
+        {/* CAPS TAB */}
+        {section === 'CAPS' && (
+          <>
+            <SectionHeader
+              title="Monthly caps"
+              trailing={
+                <View style={styles.cycleInline}>
                   <Pressable
-                    onPress={() => handleDeleteEnvelope(env.id)}
-                    style={styles.deleteBtn}>
-                    <Text style={styles.deleteBtnText}>Delete</Text>
+                    onPress={() => {
+                      hapticSelection();
+                      setEnvCycleKey((k) => (k ? shiftCycleKey(k, -1) : k));
+                    }}
+                    hitSlop={10}>
+                    <SymbolView
+                      name={{
+                        ios: 'chevron.left',
+                        android: 'chevron_left',
+                        web: 'chevron_left',
+                      }}
+                      tintColor={theme.tint}
+                      size={14}
+                    />
                   </Pressable>
-                </Pressable>
-              ))
-            )}
-          </View>
-        )}
-
-        {/* RULES SECTION */}
-        {section === 'RULES' && (
-          <View style={styles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>
-                Merchant Rules ({rules.length})
-              </Text>
-              <Pressable
-                onPress={() => setRuleModalOpen(true)}
-                style={styles.smallPrimaryBtn}>
-                <Text style={styles.smallPrimaryText}>+ New Rule</Text>
-              </Pressable>
-            </View>
-
-            <Pressable
-              onPress={handleReapplyRules}
-              disabled={reapplying}
-              style={styles.secondaryBtn}>
-              {reapplying ? (
-                <ActivityIndicator color={Colors.emerald} />
-              ) : (
-                <Text style={styles.secondaryBtnText}>
-                  Re-apply Rules to Unlocked Transactions
-                </Text>
-              )}
-            </Pressable>
-
-            {rules.map((r) => (
-              <View key={r.id} style={styles.itemRow}>
-                <View style={styles.priorityBadge}>
-                  <Text style={styles.priorityText}>P{r.priority}</Text>
+                  <Text style={[styles.footnote, { color: theme.label }]}>
+                    {envCycleKey ? formatCycleLabel(envCycleKey) : '...'}
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      hapticSelection();
+                      setEnvCycleKey((k) => (k ? shiftCycleKey(k, 1) : k));
+                    }}
+                    hitSlop={10}>
+                    <SymbolView
+                      name={{
+                        ios: 'chevron.right',
+                        android: 'chevron_right',
+                        web: 'chevron_right',
+                      }}
+                      tintColor={theme.tint}
+                      size={14}
+                    />
+                  </Pressable>
                 </View>
-                <View style={styles.flexOne}>
-                  <Text style={styles.rowTitle}>{r.pattern}</Text>
-                  <Text style={styles.rowSub}>
-                    {r.matchField} • {r.matchType} → {r.category.name}
+              }
+            />
+
+            <GroupedCard>
+              {envelopes.length === 0 ? (
+                <View style={styles.emptyBlock}>
+                  <Text
+                    style={[
+                      styles.subheadline,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    No spending caps set for this cycle.
                   </Text>
                 </View>
-                <Pressable
-                  onPress={() => handleDeleteRule(r.id)}
-                  style={styles.deleteBtn}>
-                  <Text style={styles.deleteBtnText}>Del</Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {/* SERVER SECTION */}
-        {section === 'SERVER' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Spring Boot Server Connection</Text>
-            <Text style={styles.sectionSubLabel}>API BASE URL</Text>
-            <TextInput
-              value={urlInput}
-              onChangeText={setUrlInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              placeholder="http://10.17.219.44:8080"
-              placeholderTextColor={Colors.textSubtle}
-              style={styles.input}
-            />
-
-            <View style={styles.presetRow}>
-              {PRESETS.map((p) => (
-                <Pressable
-                  key={p.label}
-                  onPress={() => setUrlInput(p.url)}
-                  style={styles.presetChip}>
-                  <Text style={styles.presetChipText}>{p.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.sectionSubLabel}>
-              OPTIONAL API KEY (X-API-Key)
-            </Text>
-            <TextInput
-              value={keyInput}
-              onChangeText={setKeyInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-              placeholder="Leave blank for local dev"
-              placeholderTextColor={Colors.textSubtle}
-              style={styles.input}
-            />
-
-            <Pressable
-              onPress={handleSaveServer}
-              disabled={testingServer}
-              style={styles.primaryBtn}>
-              {testingServer ? (
-                <ActivityIndicator color={Colors.emeraldBg} />
               ) : (
-                <Text style={styles.primaryBtnText}>
-                  Save &amp; Test Server Connection
-                </Text>
-              )}
-            </Pressable>
-
-            {health && (
-              <Text style={styles.rowSub}>
-                Live: {health.app} v{health.version} ({health.timestamp})
-              </Text>
-            )}
-          </View>
-        )}
-      </ScrollView>
-
-      {/* Add Envelope Modal */}
-      <Modal
-        visible={envModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEnvModalOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.modalTitle}>Set Category Cap</Text>
-              <Pressable onPress={() => setEnvModalOpen(false)}>
-                <Text style={styles.modalClose}>Close</Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.sectionSubLabel}>CYCLE (YYYY-MM)</Text>
-            <TextInput
-              value={envCycleKey}
-              onChangeText={setEnvCycleKey}
-              style={styles.input}
-            />
-
-            <Text style={styles.sectionSubLabel}>CATEGORY</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={styles.presetRow}>
-                {categories
-                  .filter((c) => c.countsAsSpending)
-                  .map((c) => (
+                envelopes.map((env, idx) => (
+                  <React.Fragment key={env.id}>
+                    {idx > 0 && <HairlineSeparator insetLeft={44} />}
                     <Pressable
-                      key={c.id}
-                      onPress={() => setEnvCategoryId(c.id)}
-                      style={[
-                        styles.presetChip,
-                        envCategoryId === c.id && styles.presetChipActive,
-                      ]}>
-                      <Text style={styles.presetChipText}>{c.name}</Text>
+                      onPress={() => openEditCap(env)}
+                      style={styles.settingsRow}>
+                      <View
+                        style={[
+                          styles.dot,
+                          { backgroundColor: env.category.colorHex },
+                        ]}
+                      />
+                      <View style={styles.flexOne}>
+                        <Text style={[styles.rowTitle, { color: theme.label }]}>
+                          {env.category.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.footnote,
+                            styles.tabular,
+                            { color: theme.secondaryLabel },
+                          ]}>
+                          {formatZar(env.limitCents, { wholeRands: true })}{' '}
+                          limit · warn at {env.alertThresholdPct}%
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => handleDeleteCap(env.id)}
+                        hitSlop={10}>
+                        <SymbolView
+                          name={{
+                            ios: 'trash',
+                            android: 'delete',
+                            web: 'delete',
+                          }}
+                          tintColor={theme.destructive}
+                          size={16}
+                        />
+                      </Pressable>
                     </Pressable>
-                  ))}
-              </View>
-            </ScrollView>
-
-            <Text style={styles.sectionSubLabel}>MONTHLY LIMIT (RANDS)</Text>
-            <TextInput
-              value={envLimitRands}
-              onChangeText={setEnvLimitRands}
-              keyboardType="numeric"
-              style={styles.input}
-            />
-
-            <Text style={styles.sectionSubLabel}>WARNING THRESHOLD</Text>
-            <View style={styles.presetRow}>
-              {[70, 80, 90].map((pct) => (
-                <Pressable
-                  key={pct}
-                  onPress={() => setEnvAlertPct(pct)}
-                  style={[
-                    styles.presetChip,
-                    envAlertPct === pct && styles.presetChipActive,
-                  ]}>
-                  <Text style={styles.presetChipText}>{pct}%</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Pressable
-              onPress={handleSaveEnvelope}
-              disabled={savingEnv}
-              style={styles.primaryBtn}>
-              {savingEnv ? (
-                <ActivityIndicator color={Colors.emeraldBg} />
-              ) : (
-                <Text style={styles.primaryBtnText}>Save Envelope</Text>
+                  </React.Fragment>
+                ))
               )}
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Add Rule Modal */}
-      <Modal
-        visible={ruleModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setRuleModalOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.modalTitle}>New Merchant Rule</Text>
-              <Pressable onPress={() => setRuleModalOpen(false)}>
-                <Text style={styles.modalClose}>Close</Text>
+              <HairlineSeparator insetLeft={16} />
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  setCapSheetOpen(true);
+                }}
+                style={styles.actionLinkRow}>
+                <SymbolView
+                  name={{ ios: 'plus', android: 'add', web: 'add' }}
+                  tintColor={theme.tint}
+                  size={16}
+                />
+                <Text style={[styles.actionLinkText, { color: theme.tint }]}>
+                  Add spending cap
+                </Text>
               </Pressable>
-            </View>
+            </GroupedCard>
+          </>
+        )}
 
-            <Text style={styles.sectionSubLabel}>TARGET CATEGORY</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={styles.presetRow}>
-                {categories.map((c) => (
+        {/* RULES TAB */}
+        {section === 'RULES' && (
+          <>
+            <GroupedCard>
+              <Pressable
+                onPress={() => {
+                  hapticSelection();
+                  setRuleSheetOpen(true);
+                }}
+                style={styles.actionLinkRow}>
+                <SymbolView
+                  name={{ ios: 'plus', android: 'add', web: 'add' }}
+                  tintColor={theme.tint}
+                  size={16}
+                />
+                <Text style={[styles.actionLinkText, { color: theme.tint }]}>
+                  Add merchant rule
+                </Text>
+              </Pressable>
+              <HairlineSeparator insetLeft={16} />
+              <Pressable
+                onPress={handleReapplyRules}
+                disabled={reapplying}
+                style={styles.actionLinkRow}>
+                {reapplying ? (
+                  <ActivityIndicator size="small" color={theme.tint} />
+                ) : (
+                  <SymbolView
+                    name={{
+                      ios: 'arrow.clockwise',
+                      android: 'refresh',
+                      web: 'refresh',
+                    }}
+                    tintColor={theme.blue}
+                    size={16}
+                  />
+                )}
+                <Text style={[styles.actionLinkText, { color: theme.blue }]}>
+                  Re-apply rules to unlocked transactions
+                </Text>
+              </Pressable>
+            </GroupedCard>
+
+            <SectionHeader title={`Active rules (${rules.length})`} />
+            <GroupedCard>
+              {rules.map((r, idx) => (
+                <React.Fragment key={r.id}>
+                  {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                  <View style={styles.settingsRow}>
+                    <View style={styles.flexOne}>
+                      <Text style={[styles.rowTitle, { color: theme.label }]}>
+                        {r.pattern}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.footnote,
+                          { color: theme.secondaryLabel },
+                        ]}>
+                        {r.category.name} · {r.matchType.toLowerCase()} · P
+                        {r.priority}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => handleDeleteRule(r.id)}
+                      hitSlop={10}>
+                      <SymbolView
+                        name={{
+                          ios: 'trash',
+                          android: 'delete',
+                          web: 'delete',
+                        }}
+                        tintColor={theme.destructive}
+                        size={16}
+                      />
+                    </Pressable>
+                  </View>
+                </React.Fragment>
+              ))}
+            </GroupedCard>
+          </>
+        )}
+
+        {/* SERVER TAB */}
+        {section === 'SERVER' && (
+          <>
+            <SectionHeader title="Backend connection" />
+            <GroupedCard>
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Server URL
+                </Text>
+                <TextInput
+                  value={urlInput}
+                  onChangeText={setUrlInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder="http://10.17.219.44:8080"
+                  placeholderTextColor={theme.tertiaryLabel}
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.presetWrap}>
+                {SERVER_PRESETS.map((p) => (
                   <Pressable
-                    key={c.id}
-                    onPress={() => setRuleCatId(c.id)}
+                    key={p.label}
+                    onPress={() => {
+                      hapticSelection();
+                      setUrlInput(p.url);
+                    }}
                     style={[
                       styles.presetChip,
-                      ruleCatId === c.id && styles.presetChipActive,
+                      {
+                        backgroundColor:
+                          urlInput === p.url
+                            ? theme.tintSoft
+                            : theme.surfaceSecondary,
+                      },
                     ]}>
-                    <Text style={styles.presetChipText}>{c.name}</Text>
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        {
+                          color:
+                            urlInput === p.url
+                              ? theme.tint
+                              : theme.secondaryLabel,
+                        },
+                      ]}>
+                      {p.label}
+                    </Text>
                   </Pressable>
                 ))}
               </View>
-            </ScrollView>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  API key (optional)
+                </Text>
+                <TextInput
+                  value={keyInput}
+                  onChangeText={setKeyInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                  placeholder="Leave blank for local dev"
+                  placeholderTextColor={theme.tertiaryLabel}
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+            </GroupedCard>
 
-            <Text style={styles.sectionSubLabel}>MATCH FIELD</Text>
-            <View style={styles.presetRow}>
-              {MATCH_FIELDS.map((f) => (
-                <Pressable
-                  key={f}
-                  onPress={() => setRuleField(f)}
-                  style={[
-                    styles.presetChip,
-                    ruleField === f && styles.presetChipActive,
-                  ]}>
-                  <Text style={styles.presetChipText}>{f}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <PrimaryButton
+              label="Save and test connection"
+              onPress={handleSaveServer}
+              loading={testingServer}
+            />
 
-            <Text style={styles.sectionSubLabel}>MATCH TYPE</Text>
-            <View style={styles.presetRow}>
-              {MATCH_TYPES.map((t) => (
-                <Pressable
-                  key={t}
-                  onPress={() => setRuleType(t)}
-                  style={[
-                    styles.presetChip,
-                    ruleType === t && styles.presetChipActive,
-                  ]}>
-                  <Text style={styles.presetChipText}>{t}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {health && (
+              <Text style={[styles.caption, { color: theme.secondaryLabel }]}>
+                {health.app} v{health.version} · {health.timestamp}
+              </Text>
+            )}
+          </>
+        )}
+      </ScrollView>
 
-            <Text style={styles.sectionSubLabel}>PATTERN &amp; PRIORITY</Text>
-            <View style={styles.ruleInputRow}>
-              <TextInput
-                value={rulePattern}
-                onChangeText={setRulePattern}
-                placeholder="e.g. UBER EATS"
-                placeholderTextColor={Colors.textSubtle}
-                autoCapitalize="none"
-                style={[styles.input, styles.flexOne]}
-              />
-              <TextInput
-                value={rulePriority}
-                onChangeText={setRulePriority}
-                keyboardType="numeric"
-                placeholder="10"
-                placeholderTextColor={Colors.textSubtle}
-                style={[styles.input, { width: 64, textAlign: 'center' }]}
-              />
-            </View>
+      {/* Add / Edit Cap Native PageSheet */}
+      <Modal
+        visible={capSheetOpen}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        onRequestClose={() => setCapSheetOpen(false)}>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="Spending cap"
+            onCancel={() => setCapSheetOpen(false)}
+            onDone={handleSaveCap}
+            saving={savingCap}
+          />
+          <ScrollView contentContainerStyle={styles.sheetScroll}>
+            <GroupedCard>
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Cycle (YYYY-MM)
+                </Text>
+                <TextInput
+                  value={envCycleKey}
+                  onChangeText={setEnvCycleKey}
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Monthly limit (Rands)
+                </Text>
+                <TextInput
+                  value={envLimitRands}
+                  onChangeText={setEnvLimitRands}
+                  keyboardType="numeric"
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Warn at
+                </Text>
+                <View style={styles.presetWrapInline}>
+                  {[70, 80, 90].map((pct) => (
+                    <Pressable
+                      key={pct}
+                      onPress={() => {
+                        hapticSelection();
+                        setEnvAlertPct(pct);
+                      }}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor:
+                            envAlertPct === pct
+                              ? theme.tintSoft
+                              : theme.surfaceSecondary,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.presetChipText,
+                          {
+                            color:
+                              envAlertPct === pct
+                                ? theme.tint
+                                : theme.secondaryLabel,
+                          },
+                        ]}>
+                        {pct}%
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            </GroupedCard>
 
-            <Pressable
-              onPress={handleCreateRule}
-              disabled={savingRule}
-              style={styles.primaryBtn}>
-              {savingRule ? (
-                <ActivityIndicator color={Colors.emeraldBg} />
-              ) : (
-                <Text style={styles.primaryBtnText}>Create Rule</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
+            <GroupedCard>
+              {categories
+                .filter((c) => c.countsAsSpending)
+                .map((cat, idx) => {
+                  const selected = envCategoryId === cat.id;
+                  return (
+                    <React.Fragment key={cat.id}>
+                      {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                      <Pressable
+                        onPress={() => {
+                          hapticSelection();
+                          setEnvCategoryId(cat.id);
+                        }}
+                        style={styles.settingsRow}>
+                        <View
+                          style={[
+                            styles.dot,
+                            { backgroundColor: cat.colorHex },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.rowTitle,
+                            styles.flexOne,
+                            { color: theme.label },
+                          ]}>
+                          {cat.name}
+                        </Text>
+                        {selected && (
+                          <SymbolView
+                            name={{
+                              ios: 'checkmark',
+                              android: 'check',
+                              web: 'check',
+                            }}
+                            tintColor={theme.tint}
+                            size={16}
+                          />
+                        )}
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })}
+            </GroupedCard>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Add Rule Native PageSheet */}
+      <Modal
+        visible={ruleSheetOpen}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        onRequestClose={() => setRuleSheetOpen(false)}>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="New merchant rule"
+            onCancel={() => setRuleSheetOpen(false)}
+            onDone={handleCreateRule}
+            saving={savingRule}
+          />
+          <ScrollView contentContainerStyle={styles.sheetScroll}>
+            <GroupedCard>
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Match text
+                </Text>
+                <TextInput
+                  value={rulePattern}
+                  onChangeText={setRulePattern}
+                  placeholder="e.g. UBER EATS"
+                  placeholderTextColor={theme.tertiaryLabel}
+                  autoCapitalize="none"
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Priority (lower runs first)
+                </Text>
+                <TextInput
+                  value={rulePriority}
+                  onChangeText={setRulePriority}
+                  keyboardType="numeric"
+                  style={[styles.formInput, { color: theme.label }]}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Field
+                </Text>
+                <SegmentedControl
+                  options={MATCH_FIELDS}
+                  value={ruleField}
+                  onChange={setRuleField}
+                />
+              </View>
+              <HairlineSeparator insetLeft={16} />
+              <View style={styles.formField}>
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  Match type
+                </Text>
+                <SegmentedControl
+                  options={MATCH_TYPES}
+                  value={ruleType}
+                  onChange={setRuleType}
+                />
+              </View>
+            </GroupedCard>
+
+            <GroupedCard>
+              {categories.map((cat, idx) => {
+                const selected = ruleCatId === cat.id;
+                return (
+                  <React.Fragment key={cat.id}>
+                    {idx > 0 && <HairlineSeparator insetLeft={44} />}
+                    <Pressable
+                      onPress={() => {
+                        hapticSelection();
+                        setRuleCatId(cat.id);
+                      }}
+                      style={styles.settingsRow}>
+                      <View
+                        style={[styles.dot, { backgroundColor: cat.colorHex }]}
+                      />
+                      <Text
+                        style={[
+                          styles.rowTitle,
+                          styles.flexOne,
+                          { color: theme.label },
+                        ]}>
+                        {cat.name}
+                      </Text>
+                      {selected && (
+                        <SymbolView
+                          name={{
+                            ios: 'checkmark',
+                            android: 'check',
+                            web: 'check',
+                          }}
+                          tintColor={theme.tint}
+                          size={16}
+                        />
+                      )}
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })}
+            </GroupedCard>
+          </ScrollView>
+        </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
@@ -902,286 +1184,133 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   container: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 32,
-  },
-  title: {
-    color: Colors.text,
-    fontSize: 26,
-    fontWeight: '800',
-  },
-  segmentRow: {
-    flexDirection: 'row',
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 4,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderRadius: 10,
-  },
-  segmentBtnActive: {
-    backgroundColor: Colors.emeraldBg,
-  },
-  segmentText: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  segmentTextActive: {
-    color: Colors.emeraldLight,
-  },
-  banner: {
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-  },
-  bannerOk: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-  },
-  bannerErr: {
-    backgroundColor: Colors.redBg,
-    borderColor: Colors.red,
-  },
-  bannerOkText: {
-    color: Colors.emeraldLight,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  bannerErrText: {
-    color: Colors.redLight,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  card: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 112,
     gap: 12,
   },
-  cardTitle: {
-    color: Colors.text,
-    fontSize: 16,
+  largeTitle: {
+    fontSize: 34,
     fontWeight: '700',
+    letterSpacing: -0.5,
   },
-  rowBetween: {
+  noticeRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
   },
-  flexOne: {
-    flex: 1,
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 54,
+    gap: 12,
   },
   rowTitle: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '400',
+    letterSpacing: -0.2,
   },
-  rowSub: {
-    color: Colors.textMuted,
+  subheadline: {
+    fontSize: 15,
+  },
+  footnote: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  caption: {
     fontSize: 12,
-    lineHeight: 17,
+    paddingHorizontal: 4,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    borderRadius: 9,
+    height: 32,
   },
-  stepBtn: {
-    backgroundColor: Colors.chipBg,
-    borderRadius: 8,
-    width: 30,
-    height: 30,
+  stepperBtn: {
+    width: 38,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: {
-    color: Colors.emeraldLight,
-    fontSize: 16,
-    fontWeight: '800',
+  stepperDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 18,
   },
-  dayValue: {
-    color: Colors.text,
-    fontSize: 16,
-    fontWeight: '800',
-    minWidth: 24,
-    textAlign: 'center',
-  },
-  sectionSubLabel: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-  },
-  tierList: {
-    gap: 8,
-  },
-  tierCard: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    gap: 3,
-  },
-  tierCardSelected: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-  },
-  tierTitle: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  tierPct: {
-    color: Colors.emeraldLight,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  primaryBtn: {
-    backgroundColor: Colors.emerald,
-    borderRadius: 12,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  primaryBtnText: {
-    color: Colors.emeraldBg,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  secondaryBtn: {
-    backgroundColor: Colors.cardElevated,
-    borderColor: Colors.emeraldBorder,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 11,
-    alignItems: 'center',
-  },
-  secondaryBtnText: {
-    color: Colors.emeraldLight,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  smallPrimaryBtn: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  smallPrimaryText: {
-    color: Colors.emeraldLight,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  itemRow: {
+  cycleInline: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  },
+  emptyBlock: {
+    padding: 18,
   },
   dot: {
     width: 10,
     height: 10,
     borderRadius: 5,
   },
-  priorityBadge: {
-    backgroundColor: Colors.chipBg,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  actionLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    minHeight: 50,
+    gap: 10,
   },
-  priorityText: {
-    color: Colors.cyanLight,
-    fontSize: 11,
-    fontWeight: '800',
+  actionLinkText: {
+    fontSize: 16,
+    fontWeight: '500',
   },
-  deleteBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  formField: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 6,
   },
-  deleteBtnText: {
-    color: Colors.redLight,
-    fontSize: 12,
-    fontWeight: '700',
+  formInput: {
+    fontSize: 16,
+    paddingVertical: 2,
   },
-  input: {
-    backgroundColor: Colors.cardElevated,
-    color: Colors.text,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  presetRow: {
+  presetWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  presetChip: {
-    backgroundColor: Colors.chipBg,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-  },
-  presetChipActive: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-  },
-  presetChipText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  ruleInputRow: {
+  presetWrapInline: {
     flexDirection: 'row',
     gap: 8,
+    marginTop: 2,
+  },
+  presetChip: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    height: 32,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  modalBackdrop: {
+  presetChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sheetSafe: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.78)',
-    justifyContent: 'flex-end',
   },
-  modalSheet: {
-    backgroundColor: Colors.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderTopWidth: 1,
-    borderColor: Colors.borderStrong,
-    gap: 12,
+  sheetScroll: {
+    padding: 16,
+    gap: 16,
+    paddingBottom: 40,
   },
-  modalTitle: {
-    color: Colors.text,
-    fontSize: 18,
-    fontWeight: '800',
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
-  modalClose: {
-    color: Colors.textMuted,
-    fontSize: 14,
-    fontWeight: '700',
+  flexOne: {
+    flex: 1,
   },
 });

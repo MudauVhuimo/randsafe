@@ -1,8 +1,10 @@
+import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -19,13 +21,16 @@ import {
   listTransactions,
   recategoriseTransaction,
 } from '@/src/api/client';
-import type {
-  CategoryDto,
-  EntryType,
-  TransactionDto,
-} from '@/src/api/types';
+import type { CategoryDto, EntryType, TransactionDto } from '@/src/api/types';
+import {
+  GroupedCard,
+  HairlineSeparator,
+  hapticSelection,
+  hapticSuccess,
+  SheetHeader,
+} from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
-import { Colors } from '@/src/theme/colors';
+import { useTheme } from '@/src/theme/useTheme';
 import {
   formatDateTime,
   formatZar,
@@ -43,7 +48,9 @@ const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
 ];
 
 export default function TransactionsScreen() {
-  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } = useAppConfig();
+  const theme = useTheme();
+  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
+    useAppConfig();
 
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [items, setItems] = useState<TransactionDto[]>([]);
@@ -52,7 +59,7 @@ export default function TransactionsScreen() {
   const [totalElements, setTotalElements] = useState(0);
 
   const [searchInput, setSearchInput] = useState('');
-  const [submittedSearch, setSubmittedSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     null
@@ -63,12 +70,18 @@ export default function TransactionsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Recategorise Modal State
+  // Recategorise PageSheet State
   const [editingTx, setEditingTx] = useState<TransactionDto | null>(null);
   const [pickedCatId, setPickedCatId] = useState<number | null>(null);
   const [createRule, setCreateRule] = useState(false);
   const [rulePattern, setRulePattern] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Live debounced iOS search
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchInput), 280);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -94,7 +107,7 @@ export default function TransactionsScreen() {
               : null;
 
         const res = await listTransactions(apiConfig, {
-          search: submittedSearch,
+          search: debouncedSearch,
           categoryId: selectedCategoryId,
           entryType,
           pendingOnly: quickFilter === 'PENDING',
@@ -119,13 +132,7 @@ export default function TransactionsScreen() {
         setRefreshing(false);
       }
     },
-    [
-      apiConfig,
-      isHydrated,
-      quickFilter,
-      selectedCategoryId,
-      submittedSearch,
-    ]
+    [apiConfig, isHydrated, quickFilter, selectedCategoryId, debouncedSearch]
   );
 
   useEffect(() => {
@@ -133,6 +140,7 @@ export default function TransactionsScreen() {
   }, [fetchPage, dataVersion]);
 
   function openRecategorise(tx: TransactionDto) {
+    hapticSelection();
     setEditingTx(tx);
     setPickedCatId(tx.category.id);
     setCreateRule(false);
@@ -152,6 +160,7 @@ export default function TransactionsScreen() {
         prev.map((row) => (row.id === updated.id ? updated : row))
       );
       setEditingTx(null);
+      hapticSuccess();
       bumpDataVersion();
     } catch (err) {
       setError(
@@ -163,42 +172,68 @@ export default function TransactionsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: theme.groupedBg }]}
+      edges={['top']}>
+      {/* Header + Native iOS Search Bar */}
       <View style={styles.topSection}>
         <View style={styles.titleRow}>
-          <Text style={styles.title}>Activity</Text>
-          <Text style={styles.countText}>{totalElements} transactions</Text>
+          <Text style={[styles.largeTitle, { color: theme.label }]}>
+            Activity
+          </Text>
+          <Text
+            style={[
+              styles.countText,
+              styles.tabular,
+              { color: theme.secondaryLabel },
+            ]}>
+            {totalElements.toLocaleString('en-US').replace(/,/g, ' ')}
+          </Text>
         </View>
 
-        {/* Search Input */}
-        <View style={styles.searchBar}>
+        <View
+          style={[
+            styles.searchField,
+            { backgroundColor: theme.surfaceSecondary },
+          ]}>
+          <SymbolView
+            name={{
+              ios: 'magnifyingglass',
+              android: 'search',
+              web: 'search',
+            }}
+            tintColor={theme.tertiaryLabel}
+            size={16}
+          />
           <TextInput
             value={searchInput}
             onChangeText={setSearchInput}
-            onSubmitEditing={() => setSubmittedSearch(searchInput)}
             returnKeyType="search"
-            placeholder="Search merchant or description..."
-            placeholderTextColor={Colors.textSubtle}
-            style={styles.searchInput}
+            placeholder="Search merchants"
+            placeholderTextColor={theme.tertiaryLabel}
+            style={[styles.searchInput, { color: theme.label }]}
           />
           {searchInput.length > 0 && (
             <Pressable
               onPress={() => {
                 setSearchInput('');
-                setSubmittedSearch('');
+                setDebouncedSearch('');
               }}
-              style={styles.clearBtn}>
-              <Text style={styles.clearBtnText}>Clear</Text>
+              hitSlop={10}>
+              <SymbolView
+                name={{
+                  ios: 'xmark.circle.fill',
+                  android: 'cancel',
+                  web: 'cancel',
+                }}
+                tintColor={theme.tertiaryLabel}
+                size={16}
+              />
             </Pressable>
           )}
-          <Pressable
-            onPress={() => setSubmittedSearch(searchInput)}
-            style={styles.searchBtn}>
-            <Text style={styles.searchBtnText}>Go</Text>
-          </Pressable>
         </View>
 
-        {/* Quick entry/status filters */}
+        {/* Quick Filter Strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -208,9 +243,27 @@ export default function TransactionsScreen() {
             return (
               <Pressable
                 key={f.key}
-                onPress={() => setQuickFilter(f.key)}
-                style={[styles.chip, active && styles.chipActive]}>
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                onPress={() => {
+                  hapticSelection();
+                  setQuickFilter(f.key);
+                }}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: active ? theme.label : theme.surface,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    {
+                      color: active
+                        ? theme.isDark
+                          ? '#000000'
+                          : '#FFFFFF'
+                        : theme.secondaryLabel,
+                    },
+                  ]}>
                   {f.label}
                 </Text>
               </Pressable>
@@ -218,24 +271,37 @@ export default function TransactionsScreen() {
           })}
         </ScrollView>
 
-        {/* Category filter pills */}
+        {/* Category Filter Strip */}
         {categories.length > 0 && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}>
             <Pressable
-              onPress={() => setSelectedCategoryId(null)}
+              onPress={() => {
+                hapticSelection();
+                setSelectedCategoryId(null);
+              }}
               style={[
-                styles.catChip,
-                selectedCategoryId === null && styles.catChipActive,
+                styles.catPill,
+                {
+                  backgroundColor:
+                    selectedCategoryId === null
+                      ? theme.tintSoft
+                      : theme.surface,
+                },
               ]}>
               <Text
                 style={[
-                  styles.catChipText,
-                  selectedCategoryId === null && styles.catChipTextActive,
+                  styles.catPillText,
+                  {
+                    color:
+                      selectedCategoryId === null
+                        ? theme.tint
+                        : theme.secondaryLabel,
+                  },
                 ]}>
-                All Categories
+                All categories
               </Text>
             </Pressable>
             {categories.map((c) => {
@@ -243,17 +309,23 @@ export default function TransactionsScreen() {
               return (
                 <Pressable
                   key={c.id}
-                  onPress={() =>
-                    setSelectedCategoryId(active ? null : c.id)
-                  }
-                  style={[styles.catChip, active && styles.catChipActive]}>
+                  onPress={() => {
+                    hapticSelection();
+                    setSelectedCategoryId(active ? null : c.id);
+                  }}
+                  style={[
+                    styles.catPill,
+                    {
+                      backgroundColor: active ? theme.tintSoft : theme.surface,
+                    },
+                  ]}>
                   <View
-                    style={[styles.catDot, { backgroundColor: c.colorHex }]}
+                    style={[styles.dot, { backgroundColor: c.colorHex }]}
                   />
                   <Text
                     style={[
-                      styles.catChipText,
-                      active && styles.catChipTextActive,
+                      styles.catPillText,
+                      { color: active ? theme.tint : theme.secondaryLabel },
                     ]}>
                     {c.name}
                   </Text>
@@ -265,99 +337,145 @@ export default function TransactionsScreen() {
       </View>
 
       {error && (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorBannerText}>{error}</Text>
+        <View style={styles.errorWrap}>
+          <Text style={[styles.errorText, { color: theme.destructive }]}>
+            {error}
+          </Text>
         </View>
       )}
 
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator color={Colors.emerald} size="large" />
+          <ActivityIndicator color={theme.tint} />
         </View>
       ) : (
         <FlatList
           data={items}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => fetchPage(0, 'refresh')}
-              tintColor={Colors.emerald}
+              tintColor={theme.tint}
             />
           }
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Text style={styles.emptyTitle}>No transactions found</Text>
-              <Text style={styles.mutedText}>
-                Import a Capitec CSV or clear your active filters.
+              <Text style={[styles.emptyTitle, { color: theme.label }]}>
+                No transactions
+              </Text>
+              <Text style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
+                Import a Capitec statement or adjust your filters.
               </Text>
             </View>
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => openRecategorise(item)}
-              style={({ pressed }) => [
-                styles.txRow,
-                pressed && styles.txRowPressed,
-              ]}>
+          renderItem={({ item, index }) => {
+            const isFirst = index === 0;
+            const isLast = index === items.length - 1;
+            const statusText = item.pending
+              ? 'Pending'
+              : item.recurring
+                ? 'Recurring'
+                : item.categoryLocked
+                  ? 'Pinned'
+                  : null;
+
+            return (
               <View
                 style={[
-                  styles.txDot,
-                  { backgroundColor: item.category.colorHex || Colors.textMuted },
-                ]}
-              />
-              <View style={styles.txMiddle}>
-                <Text style={styles.txDesc} numberOfLines={1}>
-                  {item.description}
-                </Text>
-                <View style={styles.txMetaRow}>
-                  <Text style={styles.txMeta}>
-                    {item.category.name} • {formatDateTime(item.transactionAt)}
-                  </Text>
-                </View>
-                {(item.pending || item.recurring || item.categoryLocked) && (
-                  <View style={styles.badgeRow}>
-                    {item.pending && (
-                      <Text style={[styles.microBadge, styles.badgePending]}>
-                        PENDING
-                      </Text>
-                    )}
-                    {item.recurring && (
-                      <Text style={[styles.microBadge, styles.badgeRecurring]}>
-                        RECURRING
-                      </Text>
-                    )}
-                    {item.categoryLocked && (
-                      <Text style={[styles.microBadge, styles.badgeLocked]}>
-                        LOCKED
-                      </Text>
-                    )}
-                  </View>
-                )}
-              </View>
-              <Text
-                style={[
-                  styles.txAmount,
-                  item.amountCents > 0
-                    ? { color: Colors.emeraldLight }
-                    : styles.txAmountOut,
+                  { backgroundColor: theme.surface },
+                  isFirst && styles.rowFirst,
+                  isLast && styles.rowLast,
                 ]}>
-                {formatZar(item.amountCents, { showPlus: true })}
-              </Text>
-            </Pressable>
-          )}
+                {index > 0 && <HairlineSeparator insetLeft={58} />}
+                <Pressable
+                  onPress={() => openRecategorise(item)}
+                  style={({ pressed }) => [
+                    styles.txRow,
+                    pressed && {
+                      backgroundColor: theme.surfaceTertiary,
+                    },
+                  ]}>
+                  <View
+                    style={[
+                      styles.txIconCircle,
+                      { backgroundColor: `${item.category.colorHex}1F` },
+                    ]}>
+                    <View
+                      style={[
+                        styles.txColorDot,
+                        { backgroundColor: item.category.colorHex },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={styles.txMiddle}>
+                    <Text
+                      style={[styles.txDesc, { color: theme.label }]}
+                      numberOfLines={1}>
+                      {item.description}
+                    </Text>
+                    <Text
+                      style={[styles.txMeta, { color: theme.secondaryLabel }]}
+                      numberOfLines={1}>
+                      {item.category.name} ·{' '}
+                      {formatDateTime(item.transactionAt)}
+                      {statusText ? (
+                        <Text
+                          style={{
+                            color: item.pending
+                              ? theme.warning
+                              : theme.tertiaryLabel,
+                          }}>
+                          {' '}
+                          · {statusText}
+                        </Text>
+                      ) : null}
+                    </Text>
+                  </View>
+
+                  <View style={styles.txRight}>
+                    <Text
+                      style={[
+                        styles.txAmount,
+                        styles.tabular,
+                        {
+                          color:
+                            item.amountCents > 0 ? theme.positive : theme.label,
+                        },
+                      ]}>
+                      {formatZar(item.amountCents, { showPlus: true })}
+                    </Text>
+                    <SymbolView
+                      name={{
+                        ios: 'chevron.right',
+                        android: 'chevron_right',
+                        web: 'chevron_right',
+                      }}
+                      tintColor={theme.tertiaryLabel}
+                      size={12}
+                    />
+                  </View>
+                </Pressable>
+              </View>
+            );
+          }}
           ListFooterComponent={
             page + 1 < totalPages ? (
               <Pressable
                 onPress={() => fetchPage(page + 1, 'append')}
                 disabled={loadingMore}
-                style={styles.loadMoreBtn}>
+                style={[
+                  styles.loadMoreBtn,
+                  { backgroundColor: theme.surface },
+                ]}>
                 {loadingMore ? (
-                  <ActivityIndicator color={Colors.emerald} />
+                  <ActivityIndicator color={theme.tint} />
                 ) : (
-                  <Text style={styles.loadMoreText}>
-                    Load More ({items.length} of {totalElements})
+                  <Text style={[styles.loadMoreText, { color: theme.tint }]}>
+                    Load more ({items.length} of {totalElements})
                   </Text>
                 )}
               </Pressable>
@@ -366,111 +484,148 @@ export default function TransactionsScreen() {
         />
       )}
 
-      {/* Recategorise Modal */}
+      {/* Native iOS PageSheet Recategorise Modal */}
       <Modal
         visible={editingTx !== null}
-        transparent
         animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
         onRequestClose={() => setEditingTx(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Recategorise Transaction</Text>
-              <Pressable onPress={() => setEditingTx(null)}>
-                <Text style={styles.modalClose}>Close</Text>
-              </Pressable>
-            </View>
+        <SafeAreaView
+          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
+          edges={['top', 'bottom']}>
+          <SheetHeader
+            title="Category"
+            onCancel={() => setEditingTx(null)}
+            onDone={handleSaveRecategorise}
+            saving={savingEdit}
+          />
 
-            {editingTx && (
-              <>
-                <View style={styles.modalTxSummary}>
-                  <Text style={styles.modalTxName}>{editingTx.description}</Text>
-                  <Text style={styles.modalTxOrig} numberOfLines={2}>
-                    {editingTx.originalDescription}
-                  </Text>
-                  <Text style={styles.modalTxAmount}>
-                    {formatZar(editingTx.amountCents, { showPlus: true })} •{' '}
-                    {formatDateTime(editingTx.transactionAt)}
-                  </Text>
-                </View>
+          {editingTx && (
+            <ScrollView
+              contentContainerStyle={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}>
+              {/* Transaction summary */}
+              <GroupedCard style={styles.sheetSummary}>
+                <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
+                  {editingTx.description}
+                </Text>
+                <Text
+                  style={[
+                    styles.sheetTxAmount,
+                    styles.tabular,
+                    {
+                      color:
+                        editingTx.amountCents > 0
+                          ? theme.positive
+                          : theme.label,
+                    },
+                  ]}>
+                  {formatZar(editingTx.amountCents, { showPlus: true })}
+                </Text>
+                <Text
+                  style={[
+                    styles.sheetTxOrig,
+                    { color: theme.secondaryLabel },
+                  ]}>
+                  {editingTx.originalDescription}
+                </Text>
+              </GroupedCard>
 
-                <Text style={styles.sectionLabel}>PICK CATEGORY</Text>
-                <ScrollView
-                  style={styles.catGridScroll}
-                  contentContainerStyle={styles.catGrid}>
-                  {categories.map((cat) => {
-                    const selected = pickedCatId === cat.id;
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        onPress={() => setPickedCatId(cat.id)}
-                        style={[
-                          styles.modalCatPill,
-                          selected && styles.modalCatPillSelected,
-                        ]}>
-                        <View
-                          style={[
-                            styles.catDot,
-                            { backgroundColor: cat.colorHex },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.modalCatText,
-                            selected && styles.modalCatTextSelected,
-                          ]}>
-                          {cat.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
+              {/* Rule Creation Switch */}
+              <GroupedCard>
                 <View style={styles.switchRow}>
-                  <View style={styles.switchLabelCol}>
-                    <Text style={styles.switchTitle}>
+                  <View style={styles.flexOne}>
+                    <Text style={[styles.rowTitle, { color: theme.label }]}>
                       Always apply to this merchant
                     </Text>
-                    <Text style={styles.switchSub}>
-                      Saves a rule and updates unlocked matching transactions
+                    <Text
+                      style={[
+                        styles.footnote,
+                        { color: theme.secondaryLabel },
+                      ]}>
+                      Updates unlocked matches and future imports
                     </Text>
                   </View>
                   <Switch
                     value={createRule}
                     onValueChange={setCreateRule}
                     trackColor={{
-                      false: Colors.borderStrong,
-                      true: Colors.emerald,
+                      false: theme.surfaceSecondary,
+                      true: theme.tint,
                     }}
-                    thumbColor={Colors.text}
                   />
                 </View>
 
                 {createRule && (
-                  <TextInput
-                    value={rulePattern}
-                    onChangeText={setRulePattern}
-                    placeholder="Merchant keyword (e.g. CHECKERS)"
-                    placeholderTextColor={Colors.textSubtle}
-                    autoCapitalize="none"
-                    style={styles.patternInput}
-                  />
+                  <>
+                    <HairlineSeparator insetLeft={16} />
+                    <View style={styles.patternRow}>
+                      <Text
+                        style={[
+                          styles.footnote,
+                          { color: theme.secondaryLabel },
+                        ]}>
+                        Match text
+                      </Text>
+                      <TextInput
+                        value={rulePattern}
+                        onChangeText={setRulePattern}
+                        placeholder="Merchant keyword"
+                        placeholderTextColor={theme.tertiaryLabel}
+                        autoCapitalize="none"
+                        style={[styles.patternInput, { color: theme.label }]}
+                      />
+                    </View>
+                  </>
                 )}
+              </GroupedCard>
 
-                <Pressable
-                  onPress={handleSaveRecategorise}
-                  disabled={savingEdit}
-                  style={styles.saveBtn}>
-                  {savingEdit ? (
-                    <ActivityIndicator color={Colors.emeraldBg} />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Save Category</Text>
-                  )}
-                </Pressable>
-              </>
-            )}
-          </View>
-        </View>
+              {/* Native iOS Inset Grouped Category Selection List */}
+              <GroupedCard>
+                {categories.map((cat, idx) => {
+                  const selected = pickedCatId === cat.id;
+                  return (
+                    <React.Fragment key={cat.id}>
+                      {idx > 0 && <HairlineSeparator insetLeft={48} />}
+                      <Pressable
+                        onPress={() => {
+                          hapticSelection();
+                          setPickedCatId(cat.id);
+                        }}
+                        style={styles.catChoiceRow}>
+                        <View
+                          style={[
+                            styles.txColorDot,
+                            { backgroundColor: cat.colorHex },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.rowTitle,
+                            styles.flexOne,
+                            { color: theme.label },
+                          ]}>
+                          {cat.name}
+                        </Text>
+                        {selected && (
+                          <SymbolView
+                            name={{
+                              ios: 'checkmark',
+                              android: 'check',
+                              web: 'check',
+                            }}
+                            tintColor={theme.tint}
+                            size={16}
+                          />
+                        )}
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })}
+              </GroupedCard>
+            </ScrollView>
+          )}
+        </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
@@ -479,165 +634,125 @@ export default function TransactionsScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   topSection: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 8,
+    paddingBottom: 10,
     gap: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
   titleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
   },
-  title: {
-    color: Colors.text,
-    fontSize: 26,
-    fontWeight: '800',
+  largeTitle: {
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
   countText: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
   },
-  searchBar: {
+  searchField: {
     flexDirection: 'row',
     alignItems: 'center',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 40,
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    backgroundColor: Colors.card,
-    color: Colors.text,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  clearBtn: {
-    paddingHorizontal: 8,
-  },
-  clearBtnText: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  searchBtn: {
-    backgroundColor: Colors.emerald,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  searchBtnText: {
-    color: Colors.emeraldBg,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 16,
+    paddingVertical: 0,
   },
   chipRow: {
     gap: 8,
     paddingRight: 8,
   },
-  chip: {
-    backgroundColor: Colors.card,
+  filterPill: {
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipActive: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-  },
-  chipText: {
-    color: Colors.textMuted,
-    fontSize: 12,
+  filterPillText: {
+    fontSize: 13,
     fontWeight: '600',
   },
-  chipTextActive: {
-    color: Colors.emeraldLight,
-  },
-  catChip: {
+  catPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.cardElevated,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    height: 30,
+    gap: 6,
   },
-  catChipActive: {
-    borderColor: Colors.emerald,
-    backgroundColor: Colors.emeraldBg,
+  catPillText: {
+    fontSize: 13,
+    fontWeight: '500',
   },
-  catDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  catChipText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
+  errorWrap: {
+    paddingHorizontal: 16,
+    paddingBottom: 6,
   },
-  catChipTextActive: {
-    color: Colors.emeraldLight,
-  },
-  errorBanner: {
-    backgroundColor: Colors.redBg,
-    padding: 10,
-    marginHorizontal: 16,
-    marginTop: 8,
-    borderRadius: 10,
-  },
-  errorBannerText: {
-    color: Colors.redLight,
-    fontSize: 12,
+  errorText: {
+    fontSize: 13,
   },
   centerBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 32,
+    padding: 36,
     gap: 6,
   },
   emptyTitle: {
-    color: Colors.text,
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '600',
   },
-  mutedText: {
-    color: Colors.textMuted,
-    fontSize: 13,
+  emptyBody: {
+    fontSize: 15,
     textAlign: 'center',
   },
   listContent: {
-    padding: 16,
-    gap: 8,
-    paddingBottom: 28,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 112,
+  },
+  rowFirst: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    overflow: 'hidden',
+  },
+  rowLast: {
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    overflow: 'hidden',
   },
   txRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 62,
+    gap: 12,
   },
-  txRowPressed: {
-    opacity: 0.8,
+  txIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  txDot: {
+  txColorDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
@@ -647,195 +762,94 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   txDesc: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  txMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
   txMeta: {
-    color: Colors.textMuted,
-    fontSize: 11,
+    fontSize: 13,
   },
-  badgeRow: {
+  txRight: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
-    marginTop: 2,
-  },
-  microBadge: {
-    fontSize: 9,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  badgePending: {
-    backgroundColor: Colors.amberBg,
-    color: Colors.amberLight,
-  },
-  badgeRecurring: {
-    backgroundColor: Colors.violetBg,
-    color: Colors.violetLight,
-  },
-  badgeLocked: {
-    backgroundColor: Colors.cyanBg,
-    color: Colors.cyanLight,
   },
   txAmount: {
-    fontSize: 14,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  txAmountOut: {
-    color: Colors.text,
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
   loadMoreBtn: {
-    backgroundColor: Colors.card,
-    borderColor: Colors.borderStrong,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderRadius: 14,
+    height: 46,
     alignItems: 'center',
-    marginTop: 6,
+    justifyContent: 'center',
+    marginTop: 12,
   },
   loadMoreText: {
-    color: Colors.emeraldLight,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.78)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: Colors.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderTopWidth: 1,
-    borderColor: Colors.borderStrong,
-    gap: 12,
-    maxHeight: '85%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: {
-    color: Colors.text,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  modalClose: {
-    color: Colors.textMuted,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  modalTxSummary: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 3,
-  },
-  modalTxName: {
-    color: Colors.text,
     fontSize: 15,
-    fontWeight: '700',
-  },
-  modalTxOrig: {
-    color: Colors.textSubtle,
-    fontSize: 11,
-  },
-  modalTxAmount: {
-    color: Colors.emeraldLight,
-    fontSize: 13,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
-  },
-  sectionLabel: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-  },
-  catGridScroll: {
-    maxHeight: 200,
-  },
-  catGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  modalCatPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  modalCatPillSelected: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-  },
-  modalCatText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
     fontWeight: '600',
   },
-  modalCatTextSelected: {
-    color: Colors.emeraldLight,
+  sheetSafe: {
+    flex: 1,
+  },
+  sheetScroll: {
+    padding: 16,
+    gap: 16,
+    paddingBottom: 40,
+  },
+  sheetSummary: {
+    padding: 16,
+    gap: 4,
+  },
+  sheetTxTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  sheetTxAmount: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.8,
+    marginVertical: 2,
+  },
+  sheetTxOrig: {
+    fontSize: 13,
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 56,
     gap: 12,
   },
-  switchLabelCol: {
-    flex: 1,
-    gap: 2,
-  },
-  switchTitle: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  switchSub: {
-    color: Colors.textMuted,
-    fontSize: 11,
+  patternRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 4,
   },
   patternInput: {
-    backgroundColor: Colors.cardElevated,
-    color: Colors.text,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    fontSize: 16,
+    paddingVertical: 4,
   },
-  saveBtn: {
-    backgroundColor: Colors.emerald,
-    borderRadius: 12,
-    paddingVertical: 14,
+  catChoiceRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 16,
+    minHeight: 48,
+    gap: 14,
   },
-  saveBtnText: {
-    color: Colors.emeraldBg,
-    fontSize: 15,
-    fontWeight: '800',
+  rowTitle: {
+    fontSize: 16,
+    fontWeight: '400',
+  },
+  footnote: {
+    fontSize: 13,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
+  flexOne: {
+    flex: 1,
   },
 });

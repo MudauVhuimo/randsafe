@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -16,8 +17,16 @@ import type {
   CoachInsightResponse,
   SafeToSpendResponse,
 } from '@/src/api/types';
+import {
+  GroupedCard,
+  HairlineSeparator,
+  hapticSelection,
+  IconBadge,
+  PrimaryButton,
+  SectionHeader,
+} from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
-import { Colors } from '@/src/theme/colors';
+import { useTheme } from '@/src/theme/useTheme';
 import {
   formatCycleLabel,
   formatShortDate,
@@ -25,8 +34,9 @@ import {
   shiftCycleKey,
 } from '@/src/utils/format';
 
-export default function HomeScreen() {
+export default function OverviewScreen() {
   const router = useRouter();
+  const theme = useTheme();
   const { apiConfig, isHydrated, dataVersion } = useAppConfig();
 
   const [selectedCycle, setSelectedCycle] = useState<string | undefined>(
@@ -46,7 +56,7 @@ export default function HomeScreen() {
         const res = await getCoachInsights(apiConfig, cycleKey, forceRefresh);
         setCoach(res);
       } catch {
-        // Coach failure should not hide core financial dashboard
+        // Keep core financial numbers visible if coach is unavailable
       } finally {
         setLoadingCoach(false);
       }
@@ -55,13 +65,10 @@ export default function HomeScreen() {
   );
 
   const loadDashboard = useCallback(
-    async (cycleKey?: string, isPullRefresh = false) => {
+    async (cycleKey?: string, isPull = false) => {
       if (!isHydrated) return;
-      if (isPullRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoadingDash(true);
-      }
+      if (isPull) setRefreshing(true);
+      else setLoadingDash(true);
       setError(null);
       try {
         const dash = await getSafeToSpend(apiConfig, cycleKey);
@@ -87,6 +94,7 @@ export default function HomeScreen() {
 
   function handleStepCycle(delta: number) {
     if (!dashboard) return;
+    hapticSelection();
     setSelectedCycle(shiftCycleKey(dashboard.cycleKey, delta));
   }
 
@@ -96,374 +104,587 @@ export default function HomeScreen() {
       dashboard.totalSpentCents > 0 ||
       dashboard.currentBalanceCents !== 0);
 
+  const spendablePoolCents = dashboard
+    ? Math.max(1, dashboard.cycleIncomeCents - dashboard.autoSaveTargetCents)
+    : 1;
+  const spendProgressPct = dashboard
+    ? Math.min(100, Math.round((dashboard.totalSpentCents / spendablePoolCents) * 100))
+    : 0;
+  const overBudget = dashboard ? dashboard.remainingBudgetCents < 0 : false;
+
+  const intensityLabel = dashboard
+    ? `${dashboard.savingsIntensity.charAt(0)}${dashboard.savingsIntensity
+        .slice(1)
+        .toLowerCase()} · ${dashboard.surplusSavePercent}%`
+    : '';
+
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: theme.groupedBg }]}
+      edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => loadDashboard(selectedCycle, true)}
-            tintColor={Colors.emerald}
+            tintColor={theme.tint}
           />
         }>
-        {/* Header & Cycle Switcher */}
+        {/* iOS Large Title Bar + Cycle Control */}
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.wordmark}>Randsafe</Text>
-            <Text style={styles.tagline}>Capitec Payday Discipline</Text>
-          </View>
-          <View style={styles.cyclePill}>
+          <Text style={[styles.largeTitle, { color: theme.label }]}>
+            Overview
+          </Text>
+          <View
+            style={[
+              styles.cycleControl,
+              { backgroundColor: theme.surface },
+              theme.cardShadow,
+            ]}>
             <Pressable
               onPress={() => handleStepCycle(-1)}
-              hitSlop={8}
-              style={styles.cycleArrow}>
-              <Text style={styles.cycleArrowText}>◀</Text>
+              hitSlop={10}
+              style={styles.cycleIconBtn}>
+              <SymbolView
+                name={{
+                  ios: 'chevron.left',
+                  android: 'chevron_left',
+                  web: 'chevron_left',
+                }}
+                tintColor={theme.tint}
+                size={14}
+              />
             </Pressable>
-            <Text style={styles.cycleLabel}>
-              {dashboard
-                ? formatCycleLabel(dashboard.cycleKey)
-                : selectedCycle ?? 'Current'}
-            </Text>
+            <Pressable
+              onPress={() => {
+                if (selectedCycle) {
+                  hapticSelection();
+                  setSelectedCycle(undefined);
+                }
+              }}
+              hitSlop={6}>
+              <Text style={[styles.cycleLabel, { color: theme.label }]}>
+                {dashboard
+                  ? formatCycleLabel(dashboard.cycleKey)
+                  : selectedCycle ?? 'Current'}
+              </Text>
+            </Pressable>
             <Pressable
               onPress={() => handleStepCycle(1)}
-              hitSlop={8}
-              style={styles.cycleArrow}>
-              <Text style={styles.cycleArrowText}>▶</Text>
+              hitSlop={10}
+              style={styles.cycleIconBtn}>
+              <SymbolView
+                name={{
+                  ios: 'chevron.right',
+                  android: 'chevron_right',
+                  web: 'chevron_right',
+                }}
+                tintColor={theme.tint}
+                size={14}
+              />
             </Pressable>
           </View>
         </View>
 
         {selectedCycle && (
           <Pressable
-            onPress={() => setSelectedCycle(undefined)}
-            style={styles.resetCycleChip}>
-            <Text style={styles.resetCycleText}>
-              Viewing {selectedCycle} • Tap for current payday cycle
+            onPress={() => {
+              hapticSelection();
+              setSelectedCycle(undefined);
+            }}
+            style={styles.backToCurrentRow}>
+            <Text style={[styles.backToCurrentText, { color: theme.tint }]}>
+              Return to current payday cycle
             </Text>
           </Pressable>
         )}
 
-        {/* Loading state */}
         {loadingDash && !dashboard && (
-          <View style={styles.centerCard}>
-            <ActivityIndicator color={Colors.emerald} size="large" />
-            <Text style={styles.mutedText}>Loading payday cycle...</Text>
-          </View>
+          <GroupedCard style={styles.emptyCard}>
+            <ActivityIndicator color={theme.tint} />
+            <Text style={[styles.subheadline, { color: theme.secondaryLabel }]}>
+              Loading cycle summary
+            </Text>
+          </GroupedCard>
         )}
 
-        {/* Offline Error Banner */}
         {error && (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorTitle}>Server Unreachable</Text>
-            <Text style={styles.errorBody}>{error}</Text>
-            <View style={styles.inlineActions}>
-              <Pressable
-                onPress={() => loadDashboard(selectedCycle)}
-                style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Retry</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push('/settings')}
-                style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Server Settings</Text>
-              </Pressable>
+          <GroupedCard style={styles.alertCard}>
+            <View style={styles.alertHeader}>
+              <IconBadge
+                name={{
+                  ios: 'exclamationmark.triangle.fill',
+                  android: 'warning',
+                  web: 'warning',
+                }}
+                color={theme.destructive}
+                backgroundColor={theme.destructiveSoft}
+                round
+              />
+              <View style={styles.flexOne}>
+                <Text style={[styles.headline, { color: theme.label }]}>
+                  Server unreachable
+                </Text>
+                <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  {error}
+                </Text>
+              </View>
             </View>
-          </View>
+            <View style={styles.actionRow}>
+              <View style={styles.flexOne}>
+                <PrimaryButton
+                  label="Retry"
+                  tone="secondary"
+                  onPress={() => loadDashboard(selectedCycle)}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <PrimaryButton
+                  label="Server settings"
+                  onPress={() => router.push('/settings')}
+                />
+              </View>
+            </View>
+          </GroupedCard>
         )}
 
-        {/* Empty statement onboarding prompt */}
         {dashboard && !hasTransactions && (
-          <View style={styles.onboardingCard}>
-            <Text style={styles.onboardingTitle}>
-              No Capitec statement imported for{' '}
-              {formatCycleLabel(dashboard.cycleKey)}
+          <GroupedCard style={styles.emptyCard}>
+            <IconBadge
+              name={{
+                ios: 'doc.badge.arrow.up',
+                android: 'cloud_upload',
+                web: 'cloud_upload',
+              }}
+              color={theme.tint}
+              backgroundColor={theme.tintSoft}
+              size={48}
+              iconSize={22}
+              round
+            />
+            <Text style={[styles.emptyTitle, { color: theme.label }]}>
+              No statement for {formatCycleLabel(dashboard.cycleKey)}
             </Text>
-            <Text style={styles.mutedText}>
-              Export your CSV from the Capitec app or online banking and import
-              it to unlock your Safe-to-Spend budget, Payday Cash Split, and
-              AI Coach insights.
+            <Text style={[styles.emptyBody, { color: theme.secondaryLabel }]}>
+              Import a Capitec CSV file to calculate your daily allowance,
+              payday split, and spending insights.
             </Text>
-            <Pressable
-              onPress={() => router.push('/import')}
-              style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>
-                Import Capitec CSV Now
-              </Text>
-            </Pressable>
-          </View>
+            <View style={styles.fullWidth}>
+              <PrimaryButton
+                label="Import Capitec CSV"
+                onPress={() => router.push('/import')}
+              />
+            </View>
+          </GroupedCard>
         )}
 
-        {/* Main Safe-to-Spend Hero Card */}
         {dashboard && (
           <>
-            <View style={styles.heroCard}>
-              <View style={styles.heroTopRow}>
-                <Text style={styles.heroEyebrow}>SAFE TO SPEND PER DAY</Text>
-                <View style={styles.countdownBadge}>
-                  <Text style={styles.countdownText}>
-                    {dashboard.daysRemaining}d left • Payday{' '}
+            {/* Apple Card–Style Hero Balance Surface (Zero nested boxes) */}
+            <GroupedCard>
+              <View style={styles.heroBody}>
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={[
+                      styles.subheadline,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    Safe to spend today
+                  </Text>
+                  <Text
+                    style={[
+                      styles.footnote,
+                      styles.tabular,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    {dashboard.daysRemaining}d left ·{' '}
                     {formatShortDate(dashboard.nextPayday)}
                   </Text>
                 </View>
-              </View>
 
-              <Text
-                style={[
-                  styles.heroAmount,
-                  dashboard.remainingBudgetCents < 0 && styles.heroAmountDanger,
-                ]}>
-                {formatZar(dashboard.safeToSpendPerDayCents)}
-                <Text style={styles.heroPerDay}> /day</Text>
-              </Text>
+                <View style={styles.heroFigureRow}>
+                  <Text
+                    style={[
+                      styles.heroFigure,
+                      {
+                        color: overBudget ? theme.destructive : theme.label,
+                      },
+                    ]}>
+                    {formatZar(dashboard.safeToSpendPerDayCents)}
+                  </Text>
+                  <Text
+                    style={[styles.heroUnit, { color: theme.tertiaryLabel }]}>
+                    /day
+                  </Text>
+                </View>
 
-              <Text style={styles.heroSub}>
-                {dashboard.remainingBudgetCents >= 0
-                  ? `${formatZar(dashboard.remainingBudgetCents)} remaining in spendable pool (${formatShortDate(dashboard.cycleStart)} – ${formatShortDate(dashboard.cycleEnd)})`
-                  : `Over spendable pool by ${formatZar(Math.abs(dashboard.remainingBudgetCents))} — pause non-essential swipes`}
-              </Text>
-
-              {/* Cycle elapsed bar */}
-              <View style={styles.progressTrack}>
-                <View
+                <Text
                   style={[
-                    styles.progressFill,
+                    styles.footnote,
+                    styles.tabular,
                     {
-                      width: `${Math.min(
-                        100,
-                        Math.round(
-                          (dashboard.daysElapsed /
-                            Math.max(1, dashboard.totalDays)) *
-                            100
-                        )
-                      )}%`,
+                      color: overBudget
+                        ? theme.destructive
+                        : theme.secondaryLabel,
                     },
-                  ]}
-                />
-              </View>
-              <Text style={styles.progressCaption}>
-                Day {dashboard.daysElapsed} of {dashboard.totalDays} in cycle •
-                Current Bank Balance:{' '}
-                <Text style={styles.boldWhite}>
-                  {formatZar(dashboard.currentBalanceCents)}
+                  ]}>
+                  {overBudget
+                    ? `Over spendable pool by ${formatZar(Math.abs(dashboard.remainingBudgetCents))}`
+                    : `${formatZar(dashboard.remainingBudgetCents)} left in pool · Balance ${formatZar(dashboard.currentBalanceCents)}`}
                 </Text>
-              </Text>
 
-              {/* 4 Compact Stat Tiles */}
-              <View style={styles.statsGrid}>
-                <View style={styles.statTile}>
-                  <Text style={styles.statLabel}>Cycle Income</Text>
-                  <Text style={[styles.statValue, { color: Colors.emeraldLight }]}>
+                {/* Clean Apple-style spend progress meter */}
+                <View style={styles.meterWrap}>
+                  <View
+                    style={[
+                      styles.meterTrack,
+                      { backgroundColor: theme.surfaceSecondary },
+                    ]}>
+                    <View
+                      style={[
+                        styles.meterFill,
+                        {
+                          width: `${spendProgressPct}%`,
+                          backgroundColor: overBudget
+                            ? theme.destructive
+                            : theme.tint,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.rowBetween}>
+                    <Text
+                      style={[
+                        styles.caption,
+                        styles.tabular,
+                        { color: theme.tertiaryLabel },
+                      ]}>
+                      Day {dashboard.daysElapsed} of {dashboard.totalDays}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.caption,
+                        styles.tabular,
+                        { color: theme.tertiaryLabel },
+                      ]}>
+                      {formatShortDate(dashboard.cycleStart)} –{' '}
+                      {formatShortDate(dashboard.cycleEnd)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <HairlineSeparator insetLeft={0} />
+
+              {/* Clean 3-column tabular footer directly on the card */}
+              <View style={styles.footerMetrics}>
+                <View style={styles.footerCol}>
+                  <Text
+                    style={[styles.caption, { color: theme.secondaryLabel }]}>
+                    Income
+                  </Text>
+                  <Text
+                    style={[
+                      styles.metricVal,
+                      styles.tabular,
+                      { color: theme.label },
+                    ]}>
                     {formatZar(dashboard.cycleIncomeCents, { wholeRands: true })}
                   </Text>
                 </View>
-                <View style={styles.statTile}>
-                  <Text style={styles.statLabel}>Total Spent</Text>
-                  <Text style={styles.statValue}>
+                <View
+                  style={[
+                    styles.verticalDivider,
+                    { backgroundColor: theme.separator },
+                  ]}
+                />
+                <View style={styles.footerCol}>
+                  <Text
+                    style={[styles.caption, { color: theme.secondaryLabel }]}>
+                    Spent
+                  </Text>
+                  <Text
+                    style={[
+                      styles.metricVal,
+                      styles.tabular,
+                      { color: theme.label },
+                    ]}>
                     {formatZar(dashboard.totalSpentCents, { wholeRands: true })}
                   </Text>
-                  {dashboard.pendingSpentCents > 0 && (
-                    <Text style={styles.statHint}>
-                      incl. {formatZar(dashboard.pendingSpentCents, { wholeRands: true })} pending
-                    </Text>
-                  )}
                 </View>
-                <View style={styles.statTile}>
-                  <Text style={styles.statLabel}>
-                    Auto-Save ({dashboard.surplusSavePercent}%)
+                <View
+                  style={[
+                    styles.verticalDivider,
+                    { backgroundColor: theme.separator },
+                  ]}
+                />
+                <View style={styles.footerCol}>
+                  <Text
+                    style={[styles.caption, { color: theme.secondaryLabel }]}>
+                    Save target
                   </Text>
-                  <Text style={[styles.statValue, { color: Colors.emerald }]}>
-                    {formatZar(dashboard.autoSaveTargetCents, { wholeRands: true })}
-                  </Text>
-                  <Text style={styles.statHint}>
-                    {dashboard.savingsIntensity} • Saved{' '}
-                    {formatZar(dashboard.actualSavedCents, { wholeRands: true })}
-                  </Text>
-                </View>
-                <View style={styles.statTile}>
-                  <Text style={styles.statLabel}>Essential Baseline</Text>
-                  <Text style={styles.statValue}>
-                    {formatZar(dashboard.rollingEssentialBaselineCents, {
+                  <Text
+                    style={[
+                      styles.metricVal,
+                      styles.tabular,
+                      { color: theme.tint },
+                    ]}>
+                    {formatZar(dashboard.autoSaveTargetCents, {
                       wholeRands: true,
                     })}
                   </Text>
-                  <Text style={styles.statHint}>
-                    Wants {formatZar(dashboard.wantsSpentCents, { wholeRands: true })}
-                  </Text>
                 </View>
               </View>
-            </View>
+            </GroupedCard>
 
-            {/* Payday Cash-Withdraw Plan */}
-            <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <Text style={styles.cardTitle}>Payday Cash-Withdraw Plan</Text>
-                <View style={styles.tagPill}>
-                  <Text style={styles.tagPillText}>ANTI-IMPULSE</Text>
-                </View>
+            {/* Payday Split — iOS Inset Grouped List */}
+            <SectionHeader
+              title="Payday plan"
+              trailing={
+                <Text
+                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                  {intensityLabel}
+                </Text>
+              }
+            />
+            <GroupedCard>
+              <View style={styles.splitBarHeader}>
+                <PaydaySplitBar
+                  lockCents={dashboard.paydayPlan.lockInSavingsCents}
+                  cardCents={dashboard.paydayPlan.keepOnCardCents}
+                  cashCents={dashboard.paydayPlan.withdrawAsCashCents}
+                />
               </View>
-              <Text style={styles.mutedText}>
-                {dashboard.paydayPlan.summary}
-              </Text>
-
-              {/* Stacked 3-way split bar */}
-              <PaydaySplitBar
-                lockCents={dashboard.paydayPlan.lockInSavingsCents}
-                cardCents={dashboard.paydayPlan.keepOnCardCents}
-                cashCents={dashboard.paydayPlan.withdrawAsCashCents}
+              <HairlineSeparator insetLeft={16} />
+              <SplitRow
+                icon={{ ios: 'lock.fill', android: 'lock', web: 'lock' }}
+                iconColor={theme.tint}
+                iconBg={theme.tintSoft}
+                title="Lock in savings"
+                subtitle={`Saved ${formatZar(dashboard.actualSavedCents, { wholeRands: true })} so far`}
+                amount={formatZar(dashboard.paydayPlan.lockInSavingsCents, {
+                  wholeRands: true,
+                })}
               />
+              <HairlineSeparator insetLeft={60} />
+              <SplitRow
+                icon={{
+                  ios: 'creditcard.fill',
+                  android: 'credit_card',
+                  web: 'credit_card',
+                }}
+                iconColor={theme.blue}
+                iconBg={theme.blueSoft}
+                title="Keep on card"
+                subtitle={`${formatZar(dashboard.paydayPlan.recurringSubscriptionsCents, { wholeRands: true })} recurring + R100 buffer`}
+                amount={formatZar(dashboard.paydayPlan.keepOnCardCents, {
+                  wholeRands: true,
+                })}
+              />
+              <HairlineSeparator insetLeft={60} />
+              <SplitRow
+                icon={{
+                  ios: 'banknote.fill',
+                  android: 'payments',
+                  web: 'payments',
+                }}
+                iconColor={theme.label}
+                iconBg={theme.surfaceSecondary}
+                title="Withdraw as cash"
+                subtitle="Day-to-day spending cash"
+                amount={formatZar(dashboard.paydayPlan.withdrawAsCashCents, {
+                  wholeRands: true,
+                })}
+              />
+            </GroupedCard>
 
-              <View style={styles.splitRows}>
-                <SplitRow
-                  color={Colors.emerald}
-                  label="1. Lock in My Savings"
-                  sub="Move straight out of transactional card on payday"
-                  amount={formatZar(dashboard.paydayPlan.lockInSavingsCents, {
-                    wholeRands: true,
-                  })}
-                />
-                <SplitRow
-                  color={Colors.amber}
-                  label="2. Keep on Card"
-                  sub={`Detected subscriptions (${formatZar(
-                    dashboard.paydayPlan.recurringSubscriptionsCents,
-                    { wholeRands: true }
-                  )}) + R100 Insf. Funds buffer`}
-                  amount={formatZar(dashboard.paydayPlan.keepOnCardCents, {
-                    wholeRands: true,
-                  })}
-                />
-                <SplitRow
-                  color={Colors.cyan}
-                  label="3. Withdraw as Cash"
-                  sub="Physical cash envelope for day-to-day discipline"
-                  amount={formatZar(dashboard.paydayPlan.withdrawAsCashCents, {
-                    wholeRands: true,
-                  })}
-                />
-              </View>
-            </View>
-
-            {/* Randsafe AI Financial Coach */}
-            <View style={styles.coachCard}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.coachTitleGroup}>
-                  <Text style={styles.cardTitle}>Randsafe Coach</Text>
-                  {coach && (
-                    <View style={styles.coachBadge}>
-                      <Text style={styles.coachBadgeText}>
-                        {coach.provider === 'GEMINI_FREE_TIER'
-                          ? 'GEMINI FREE'
-                          : 'LOCAL COACH'}
-                        {coach.cached ? ' • CACHED' : ''}
-                      </Text>
-                    </View>
-                  )}
-                </View>
+            {/* Coach — Calm Editorial Apple Surface (Zero purple/violet) */}
+            <SectionHeader
+              title="Coach"
+              trailing={
                 <Pressable
-                  onPress={() => loadCoach(dashboard.cycleKey, true)}
+                  onPress={() => {
+                    hapticSelection();
+                    void loadCoach(dashboard.cycleKey, true);
+                  }}
                   disabled={loadingCoach}
-                  style={styles.smallRefreshBtn}>
+                  hitSlop={10}>
                   {loadingCoach ? (
-                    <ActivityIndicator size="small" color={Colors.violetLight} />
+                    <ActivityIndicator size="small" color={theme.tint} />
                   ) : (
-                    <Text style={styles.smallRefreshText}>Refresh</Text>
+                    <Text style={[styles.textAction, { color: theme.tint }]}>
+                      Refresh
+                    </Text>
                   )}
                 </Pressable>
-              </View>
-
-              {!coach && loadingCoach && (
-                <Text style={styles.mutedText}>
-                  Analysing anonymised ZAR metrics...
-                </Text>
-              )}
-
-              {coach && (
-                <View style={styles.coachBody}>
-                  <Text style={styles.coachVerdict}>{coach.verdict}</Text>
+              }
+            />
+            <GroupedCard>
+              {!coach && loadingCoach ? (
+                <View style={styles.coachLoading}>
+                  <ActivityIndicator size="small" color={theme.tint} />
+                  <Text
+                    style={[
+                      styles.subheadline,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    Reviewing cycle numbers
+                  </Text>
+                </View>
+              ) : coach ? (
+                <>
+                  <View style={styles.coachVerdictWrap}>
+                    <Text style={[styles.coachVerdict, { color: theme.label }]}>
+                      {coach.verdict}
+                    </Text>
+                  </View>
 
                   {coach.moneyLeaks.length > 0 && (
-                    <View style={styles.coachSection}>
-                      <Text style={styles.coachSectionLabel}>
-                        TOP MONEY LEAKS
-                      </Text>
-                      {coach.moneyLeaks.map((leak, idx) => (
-                        <Text key={idx} style={styles.coachBullet}>
-                          • {leak}
-                        </Text>
-                      ))}
-                    </View>
+                    <>
+                      <HairlineSeparator insetLeft={16} />
+                      <View style={styles.coachListBlock}>
+                        {coach.moneyLeaks.map((leak, idx) => (
+                          <View key={idx} style={styles.coachPointRow}>
+                            <SymbolView
+                              name={{
+                                ios: 'exclamationmark.circle.fill',
+                                android: 'error',
+                                web: 'error',
+                              }}
+                              tintColor={theme.warning}
+                              size={16}
+                            />
+                            <Text
+                              style={[
+                                styles.coachPointText,
+                                { color: theme.secondaryLabel },
+                              ]}>
+                              {leak}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    </>
                   )}
 
                   {coach.actionSteps.length > 0 && (
-                    <View style={styles.coachSection}>
-                      <Text style={styles.coachSectionLabel}>
-                        NEXT STEPS THIS CYCLE
-                      </Text>
-                      {coach.actionSteps.map((step, idx) => (
-                        <Text key={idx} style={styles.coachBullet}>
-                          {idx + 1}. {step}
-                        </Text>
-                      ))}
-                    </View>
+                    <>
+                      <HairlineSeparator insetLeft={16} />
+                      <View style={styles.coachListBlock}>
+                        {coach.actionSteps.map((step, idx) => (
+                          <View key={idx} style={styles.coachPointRow}>
+                            <SymbolView
+                              name={{
+                                ios: 'checkmark.circle.fill',
+                                android: 'check_circle',
+                                web: 'check_circle',
+                              }}
+                              tintColor={theme.tint}
+                              size={16}
+                            />
+                            <Text
+                              style={[
+                                styles.coachPointText,
+                                { color: theme.label },
+                              ]}>
+                              {step}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    </>
                   )}
 
-                  {coach.paydayCashTip ? (
-                    <View style={styles.cashTipBox}>
-                      <Text style={styles.cashTipText}>
-                        {coach.paydayCashTip}
-                      </Text>
-                    </View>
-                  ) : null}
+                  <HairlineSeparator insetLeft={16} />
+                  <View style={styles.coachFooter}>
+                    <Text
+                      style={[styles.caption, { color: theme.tertiaryLabel }]}>
+                      {coach.provider === 'GEMINI_FREE_TIER'
+                        ? `Gemini (${coach.modelName})`
+                        : 'Local summary'}
+                      {coach.cached ? ' · Cached' : ''}
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                <View style={styles.coachVerdictWrap}>
+                  <Text
+                    style={[
+                      styles.subheadline,
+                      { color: theme.secondaryLabel },
+                    ]}>
+                    Tap Refresh to generate advice for this cycle.
+                  </Text>
                 </View>
               )}
-            </View>
+            </GroupedCard>
 
-            {/* Envelopes Preview */}
+            {/* Category Spending Caps */}
             {dashboard.envelopes.length > 0 && (
-              <View style={styles.card}>
-                <View style={styles.cardHeaderRow}>
-                  <Text style={styles.cardTitle}>Category Envelopes</Text>
-                  <Pressable onPress={() => router.push('/settings')}>
-                    <Text style={styles.linkText}>Manage</Text>
-                  </Pressable>
-                </View>
-                <View style={styles.envelopeList}>
-                  {dashboard.envelopes.map((env) => {
-                    const statusColor =
+              <>
+                <SectionHeader
+                  title="Spending caps"
+                  trailing={
+                    <Pressable
+                      onPress={() => router.push('/settings')}
+                      hitSlop={10}>
+                      <Text style={[styles.textAction, { color: theme.tint }]}>
+                        Manage
+                      </Text>
+                    </Pressable>
+                  }
+                />
+                <GroupedCard>
+                  {dashboard.envelopes.map((env, idx) => {
+                    const barColor =
                       env.status === 'EXCEEDED'
-                        ? Colors.red
+                        ? theme.destructive
                         : env.status === 'WARNING'
-                          ? Colors.amber
-                          : Colors.emerald;
+                          ? theme.warning
+                          : theme.tint;
                     return (
-                      <View key={env.envelopeId} style={styles.envelopeRow}>
-                        <View style={styles.envelopeHeader}>
-                          <Text style={styles.envelopeName}>
-                            {env.category.name}
-                          </Text>
-                          <Text style={[styles.envelopeNums, { color: statusColor }]}>
-                            {formatZar(env.spentCents, { wholeRands: true })} /{' '}
-                            {formatZar(env.limitCents, { wholeRands: true })} (
-                            {env.percentUsed}%)
-                          </Text>
-                        </View>
-                        <View style={styles.progressTrack}>
+                      <React.Fragment key={env.envelopeId}>
+                        {idx > 0 && <HairlineSeparator insetLeft={16} />}
+                        <View style={styles.envelopeRow}>
+                          <View style={styles.rowBetween}>
+                            <Text
+                              style={[styles.rowTitle, { color: theme.label }]}>
+                              {env.category.name}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.footnote,
+                                styles.tabular,
+                                { color: barColor, fontWeight: '600' },
+                              ]}>
+                              {formatZar(env.spentCents, { wholeRands: true })}{' '}
+                              of{' '}
+                              {formatZar(env.limitCents, { wholeRands: true })}
+                            </Text>
+                          </View>
                           <View
                             style={[
-                              styles.progressFill,
-                              {
-                                backgroundColor: statusColor,
-                                width: `${Math.min(100, env.percentUsed)}%`,
-                              },
-                            ]}
-                          />
+                              styles.capTrack,
+                              { backgroundColor: theme.surfaceSecondary },
+                            ]}>
+                            <View
+                              style={[
+                                styles.capFill,
+                                {
+                                  width: `${Math.min(100, env.percentUsed)}%`,
+                                  backgroundColor: barColor,
+                                },
+                              ]}
+                            />
+                          </View>
                         </View>
-                      </View>
+                      </React.Fragment>
                     );
                   })}
-                </View>
-              </View>
+                </GroupedCard>
+              </>
             )}
           </>
         )}
@@ -481,12 +702,16 @@ function PaydaySplitBar({
   cardCents: number;
   cashCents: number;
 }) {
+  const theme = useTheme();
   const total = lockCents + cardCents + cashCents;
   if (total <= 0) {
     return (
-      <View style={styles.splitBarTrack}>
-        <View style={[styles.splitBarSegment, { flex: 1, backgroundColor: Colors.borderStrong }]} />
-      </View>
+      <View
+        style={[
+          styles.splitBarTrack,
+          { backgroundColor: theme.surfaceSecondary },
+        ]}
+      />
     );
   }
   return (
@@ -494,24 +719,24 @@ function PaydaySplitBar({
       {lockCents > 0 && (
         <View
           style={[
-            styles.splitBarSegment,
-            { flex: lockCents, backgroundColor: Colors.emerald },
+            styles.splitSeg,
+            { flex: lockCents, backgroundColor: theme.tint },
           ]}
         />
       )}
       {cardCents > 0 && (
         <View
           style={[
-            styles.splitBarSegment,
-            { flex: cardCents, backgroundColor: Colors.amber },
+            styles.splitSeg,
+            { flex: cardCents, backgroundColor: theme.blue },
           ]}
         />
       )}
       {cashCents > 0 && (
         <View
           style={[
-            styles.splitBarSegment,
-            { flex: cashCents, backgroundColor: Colors.cyan },
+            styles.splitSeg,
+            { flex: cashCents, backgroundColor: theme.tertiaryLabel },
           ]}
         />
       )}
@@ -520,24 +745,33 @@ function PaydaySplitBar({
 }
 
 function SplitRow({
-  color,
-  label,
-  sub,
+  icon,
+  iconColor,
+  iconBg,
+  title,
+  subtitle,
   amount,
 }: {
-  color: string;
-  label: string;
-  sub: string;
+  icon: React.ComponentProps<typeof SymbolView>['name'];
+  iconColor: string;
+  iconBg: string;
+  title: string;
+  subtitle: string;
   amount: string;
 }) {
+  const theme = useTheme();
   return (
     <View style={styles.splitRow}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <View style={styles.splitTextCol}>
-        <Text style={styles.splitLabel}>{label}</Text>
-        <Text style={styles.splitSub}>{sub}</Text>
+      <IconBadge name={icon} color={iconColor} backgroundColor={iconBg} />
+      <View style={styles.flexOne}>
+        <Text style={[styles.rowTitle, { color: theme.label }]}>{title}</Text>
+        <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
+          {subtitle}
+        </Text>
       </View>
-      <Text style={styles.splitAmount}>{amount}</Text>
+      <Text style={[styles.rowAmount, styles.tabular, { color: theme.label }]}>
+        {amount}
+      </Text>
     </View>
   );
 }
@@ -545,415 +779,249 @@ function SplitRow({
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   container: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 28,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 112,
+    gap: 12,
   },
   headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
-  wordmark: {
-    color: Colors.text,
-    fontSize: 28,
-    fontWeight: '800',
+  largeTitle: {
+    fontSize: 34,
+    fontWeight: '700',
     letterSpacing: -0.5,
   },
-  tagline: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  cyclePill: {
+  cycleControl: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 10,
+    paddingHorizontal: 6,
+    height: 36,
+    gap: 4,
   },
-  cycleArrow: {
-    paddingHorizontal: 4,
-  },
-  cycleArrowText: {
-    color: Colors.emeraldLight,
-    fontSize: 12,
-    fontWeight: '700',
+  cycleIconBtn: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cycleLabel: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    paddingHorizontal: 2,
   },
-  resetCycleChip: {
+  backToCurrentRow: {
     alignSelf: 'flex-start',
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emeraldBorder,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
-  resetCycleText: {
-    color: Colors.emeraldLight,
-    fontSize: 12,
-    fontWeight: '600',
+  backToCurrentText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
-  centerCard: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
-    padding: 28,
+  emptyCard: {
+    padding: 24,
     alignItems: 'center',
     gap: 10,
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
-  errorCard: {
-    backgroundColor: Colors.redBg,
-    borderColor: Colors.red,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-  },
-  errorTitle: {
-    color: Colors.redLight,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  errorBody: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-  },
-  onboardingCard: {
-    backgroundColor: Colors.card,
-    borderColor: Colors.emeraldBorder,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 18,
-    gap: 10,
-  },
-  onboardingTitle: {
-    color: Colors.text,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  heroCard: {
-    backgroundColor: Colors.card,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Colors.emeraldBorder,
-    gap: 10,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  heroEyebrow: {
-    color: Colors.emeraldLight,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.9,
-  },
-  countdownBadge: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-  },
-  countdownText: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  heroAmount: {
-    color: Colors.emeraldLight,
-    fontSize: 40,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -1,
-  },
-  heroAmountDanger: {
-    color: Colors.redLight,
-  },
-  heroPerDay: {
-    color: Colors.textMuted,
+  emptyTitle: {
     fontSize: 18,
     fontWeight: '600',
+    textAlign: 'center',
+    letterSpacing: -0.3,
   },
-  heroSub: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+  emptyBody: {
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginBottom: 6,
   },
-  progressTrack: {
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: Colors.cardElevated,
-    overflow: 'hidden',
+  fullWidth: {
+    width: '100%',
   },
-  progressFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: Colors.emerald,
-  },
-  progressCaption: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
-  },
-  boldWhite: {
-    color: Colors.text,
-    fontWeight: '700',
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  statTile: {
-    width: '48.5%',
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 2,
-  },
-  statLabel: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  statValue: {
-    color: Colors.text,
-    fontSize: 17,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  statHint: {
-    color: Colors.textSubtle,
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
-  card: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
+  alertCard: {
     padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    gap: 14,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  actionRow: {
+    flexDirection: 'row',
     gap: 10,
   },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  heroBody: {
+    padding: 20,
     gap: 8,
   },
-  cardTitle: {
-    color: Colors.text,
-    fontSize: 17,
-    fontWeight: '700',
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  tagPill: {
-    backgroundColor: Colors.cyanBg,
+  heroFigureRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    marginTop: 2,
+  },
+  heroFigure: {
+    fontSize: 44,
+    fontWeight: '700',
+    letterSpacing: -1.4,
+    fontVariant: ['tabular-nums'],
+  },
+  heroUnit: {
+    fontSize: 19,
+    fontWeight: '500',
+    letterSpacing: -0.3,
+  },
+  meterWrap: {
+    marginTop: 8,
+    gap: 6,
+  },
+  meterTrack: {
+    height: 6,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    overflow: 'hidden',
   },
-  tagPillText: {
-    color: Colors.cyanLight,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.7,
+  meterFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  footerMetrics: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  footerCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+  },
+  verticalDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+  },
+  metricVal: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  splitBarHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   splitBarTrack: {
     flexDirection: 'row',
-    height: 12,
+    height: 8,
     borderRadius: 999,
     overflow: 'hidden',
     gap: 2,
-    marginVertical: 2,
   },
-  splitBarSegment: {
+  splitSeg: {
     height: '100%',
-  },
-  splitRows: {
-    gap: 10,
   },
   splitRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    minHeight: 60,
+    gap: 12,
   },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  rowTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
-  splitTextCol: {
-    flex: 1,
-    gap: 1,
+  rowAmount: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
-  splitLabel: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  splitSub: {
-    color: Colors.textMuted,
-    fontSize: 11,
-  },
-  splitAmount: {
-    color: Colors.text,
-    fontSize: 15,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  coachCard: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.violet,
-    gap: 10,
-  },
-  coachTitleGroup: {
+  coachLoading: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
-  },
-  coachBadge: {
-    backgroundColor: Colors.violetBg,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  coachBadgeText: {
-    color: Colors.violetLight,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  smallRefreshBtn: {
-    backgroundColor: Colors.chipBg,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  smallRefreshText: {
-    color: Colors.violetLight,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  coachBody: {
+    padding: 18,
     gap: 10,
+  },
+  coachVerdictWrap: {
+    padding: 16,
   },
   coachVerdict: {
-    color: Colors.text,
-    fontSize: 15,
-    fontWeight: '600',
-    lineHeight: 22,
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
-  coachSection: {
-    gap: 4,
-  },
-  coachSectionLabel: {
-    color: Colors.violetLight,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-  },
-  coachBullet: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  cashTipBox: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.emerald,
-  },
-  cashTipText: {
-    color: Colors.emeraldLight,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: '600',
-  },
-  envelopeList: {
+  coachListBlock: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     gap: 10,
+  },
+  coachPointRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  coachPointText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  coachFooter: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   envelopeRow: {
-    gap: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    gap: 8,
   },
-  envelopeHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  capTrack: {
+    height: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
-  envelopeName: {
-    color: Colors.text,
+  capFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  headline: {
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  subheadline: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  footnote: {
     fontSize: 13,
+    lineHeight: 18,
+  },
+  caption: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  textAction: {
+    fontSize: 15,
     fontWeight: '600',
   },
-  envelopeNums: {
-    fontSize: 12,
-    fontWeight: '700',
+  tabular: {
     fontVariant: ['tabular-nums'],
   },
-  linkText: {
-    color: Colors.emeraldLight,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  mutedText: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  inlineActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  primaryBtn: {
-    backgroundColor: Colors.emerald,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-  },
-  primaryBtnText: {
-    color: Colors.emeraldBg,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  secondaryBtn: {
-    backgroundColor: Colors.chipBg,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-  },
-  secondaryBtnText: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '700',
+  flexOne: {
+    flex: 1,
   },
 });

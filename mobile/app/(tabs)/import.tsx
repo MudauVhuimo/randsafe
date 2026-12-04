@@ -1,8 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,12 +11,22 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { listImports, uploadCapitecCsv } from '@/src/api/client';
 import type { ImportSummaryResponse } from '@/src/api/types';
+import {
+  GroupedCard,
+  HairlineSeparator,
+  hapticSuccess,
+  IconBadge,
+  PrimaryButton,
+  SectionHeader,
+} from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
-import { Colors } from '@/src/theme/colors';
+import { useTheme } from '@/src/theme/useTheme';
 import { formatDateTime } from '@/src/utils/format';
 
 export default function ImportScreen() {
-  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } = useAppConfig();
+  const theme = useTheme();
+  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
+    useAppConfig();
 
   const [history, setHistory] = useState<ImportSummaryResponse[]>([]);
   const [lastResult, setLastResult] = useState<ImportSummaryResponse | null>(
@@ -78,9 +86,11 @@ export default function ImportScreen() {
         uri: asset.uri,
         name: asset.name ?? 'capitec_statement.csv',
         mimeType: asset.mimeType,
+        webFile: asset.file,
       });
 
       setLastResult(summary);
+      hapticSuccess();
       bumpDataVersion();
     } catch (err) {
       setError(
@@ -92,131 +102,193 @@ export default function ImportScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: theme.groupedBg }]}
+      edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => loadHistory(true)}
-            tintColor={Colors.emerald}
+            tintColor={theme.tint}
           />
         }>
-        <Text style={styles.title}>Import Statement</Text>
-        <Text style={styles.subtitle}>
-          Upload your Capitec CSV anytime — duplicates are skipped automatically
-          and settled swipes upgrade matching pending rows.
-        </Text>
+        <Text style={[styles.largeTitle, { color: theme.label }]}>Import</Text>
 
-        {/* How to export guide */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Capitec Weekly Check-In</Text>
-          <Text style={styles.stepText}>
-            1. Open Capitec Online / App → Transaction History → Export CSV.
+        {/* Primary Import Card */}
+        <GroupedCard style={styles.heroCard}>
+          <IconBadge
+            name={{
+              ios: 'doc.badge.arrow.up',
+              android: 'cloud_upload',
+              web: 'cloud_upload',
+            }}
+            color={theme.tint}
+            backgroundColor={theme.tintSoft}
+            size={48}
+            iconSize={22}
+            round
+          />
+          <Text style={[styles.cardHeading, { color: theme.label }]}>
+            Capitec CSV statement
           </Text>
-          <Text style={styles.stepText}>
-            2. Save the `.csv` file to iPhone Files.
+          <Text style={[styles.bodyText, { color: theme.secondaryLabel }]}>
+            Export your statement CSV from Capitec to Files, then select it
+            here. Duplicates are ignored and settled swipes replace pending
+            holds.
           </Text>
-          <Text style={styles.stepText}>
-            3. Tap the button below to sync & update your Safe-to-Spend.
-          </Text>
+          <View style={styles.btnWrap}>
+            <PrimaryButton
+              label="Choose Capitec CSV"
+              onPress={handlePickAndUpload}
+              loading={uploading}
+            />
+          </View>
+        </GroupedCard>
 
-          <Pressable
-            onPress={handlePickAndUpload}
-            disabled={uploading}
-            style={({ pressed }) => [
-              styles.uploadBtn,
-              pressed && styles.btnPressed,
-            ]}>
-            {uploading ? (
-              <ActivityIndicator color={Colors.emeraldBg} />
-            ) : (
-              <Text style={styles.uploadBtnText}>Select Capitec CSV File</Text>
-            )}
-          </Pressable>
-        </View>
-
+        {/* Error notice */}
         {error && (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorTitle}>Import Failed</Text>
-            <Text style={styles.errorBody}>{error}</Text>
-          </View>
-        )}
-
-        {/* Latest Upload Result */}
-        {lastResult && (
-          <View style={styles.successBox}>
-            <Text style={styles.successTitle}>
-              Synced: {lastResult.filename}
-            </Text>
-            <View style={styles.summaryGrid}>
-              <MetricChip
-                label="Imported"
-                value={String(lastResult.importedRows)}
-                color={Colors.emeraldLight}
-              />
-              <MetricChip
-                label="Pending Reconciled"
-                value={String(lastResult.reconciledPendingRows)}
-                color={Colors.cyanLight}
-              />
-              <MetricChip
-                label="Duplicates Skipped"
-                value={String(lastResult.duplicateRows)}
-                color={Colors.textSecondary}
-              />
-              <MetricChip
-                label="Zero-Amt Ignored"
-                value={String(lastResult.skippedZeroAmountRows)}
-                color={Colors.amberLight}
-              />
+          <GroupedCard style={styles.errorRow}>
+            <IconBadge
+              name={{
+                ios: 'exclamationmark.triangle.fill',
+                android: 'warning',
+                web: 'warning',
+              }}
+              color={theme.destructive}
+              backgroundColor={theme.destructiveSoft}
+              round
+            />
+            <View style={styles.flexOne}>
+              <Text style={[styles.rowTitle, { color: theme.destructive }]}>
+                Import failed
+              </Text>
+              <Text style={[styles.footnote, { color: theme.secondaryLabel }]}>
+                {error}
+              </Text>
             </View>
-          </View>
+          </GroupedCard>
         )}
 
-        {/* History */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Import History</Text>
+        {/* Latest Import Result — Clean Inset Grouped Rows */}
+        {lastResult && (
+          <>
+            <SectionHeader title="Last import" />
+            <GroupedCard>
+              <SummaryRow
+                label="File"
+                value={lastResult.filename}
+                valueColor={theme.label}
+              />
+              <HairlineSeparator insetLeft={16} />
+              <SummaryRow
+                label="New transactions"
+                value={String(lastResult.importedRows)}
+                valueColor={theme.tint}
+              />
+              <HairlineSeparator insetLeft={16} />
+              <SummaryRow
+                label="Pending reconciled"
+                value={String(lastResult.reconciledPendingRows)}
+                valueColor={theme.blue}
+              />
+              <HairlineSeparator insetLeft={16} />
+              <SummaryRow
+                label="Duplicates skipped"
+                value={String(lastResult.duplicateRows)}
+                valueColor={theme.secondaryLabel}
+              />
+              <HairlineSeparator insetLeft={16} />
+              <SummaryRow
+                label="Zero-amount ignored"
+                value={String(lastResult.skippedZeroAmountRows)}
+                valueColor={theme.secondaryLabel}
+              />
+            </GroupedCard>
+          </>
+        )}
+
+        {/* History — Single Inset Grouped List */}
+        <SectionHeader title="History" />
+        <GroupedCard>
           {history.length === 0 ? (
-            <Text style={styles.mutedText}>No statements imported yet.</Text>
+            <View style={styles.emptyHistory}>
+              <Text
+                style={[styles.subheadline, { color: theme.secondaryLabel }]}>
+                No statements imported yet.
+              </Text>
+            </View>
           ) : (
-            history.map((item) => (
-              <View key={item.batchId} style={styles.historyRow}>
-                <View style={styles.historyTop}>
-                  <Text style={styles.historyFilename} numberOfLines={1}>
-                    {item.filename}
-                  </Text>
-                  <Text style={styles.historyDate}>
-                    {formatDateTime(item.importedAt)}
-                  </Text>
+            history.map((item, idx) => (
+              <React.Fragment key={item.batchId}>
+                {idx > 0 && <HairlineSeparator insetLeft={60} />}
+                <View style={styles.historyRow}>
+                  <IconBadge
+                    name={{
+                      ios: 'doc.text',
+                      android: 'upload_file',
+                      web: 'upload_file',
+                    }}
+                    color={theme.secondaryLabel}
+                    backgroundColor={theme.surfaceSecondary}
+                  />
+                  <View style={styles.flexOne}>
+                    <View style={styles.historyTop}>
+                      <Text
+                        style={[styles.rowTitle, { color: theme.label }]}
+                        numberOfLines={1}>
+                        {item.filename}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.caption,
+                          { color: theme.tertiaryLabel },
+                        ]}>
+                        {formatDateTime(item.importedAt)}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.footnote,
+                        styles.tabular,
+                        { color: theme.secondaryLabel },
+                      ]}>
+                      {item.importedRows} new · {item.reconciledPendingRows}{' '}
+                      reconciled · {item.duplicateRows} duplicates
+                    </Text>
+                  </View>
                 </View>
-                <Text style={styles.historyMeta}>
-                  {item.importedRows} new • {item.reconciledPendingRows}{' '}
-                  reconciled • {item.duplicateRows} duplicates •{' '}
-                  {item.totalRows} rows
-                </Text>
-              </View>
+              </React.Fragment>
             ))
           )}
-        </View>
+        </GroupedCard>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function MetricChip({
+function SummaryRow({
   label,
   value,
-  color,
+  valueColor,
 }: {
   label: string;
   value: string;
-  color: string;
+  valueColor: string;
 }) {
+  const theme = useTheme();
   return (
-    <View style={styles.metricTile}>
-      <Text style={[styles.metricValue, { color }]}>{value}</Text>
-      <Text style={styles.metricLabel}>{label}</Text>
+    <View style={styles.summaryRow}>
+      <Text style={[styles.summaryLabel, { color: theme.secondaryLabel }]}>
+        {label}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={[styles.summaryValue, styles.tabular, { color: valueColor }]}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -224,139 +296,96 @@ function MetricChip({
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   container: {
-    padding: 16,
-    gap: 14,
-    paddingBottom: 28,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 112,
+    gap: 12,
   },
-  title: {
-    color: Colors.text,
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+  largeTitle: {
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    marginBottom: 4,
   },
-  subtitle: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  card: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  heroCard: {
+    padding: 20,
     gap: 10,
   },
-  cardTitle: {
-    color: Colors.text,
-    fontSize: 16,
+  cardHeading: {
+    fontSize: 20,
     fontWeight: '700',
+    letterSpacing: -0.35,
+    marginTop: 4,
   },
-  stepText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+  bodyText: {
+    fontSize: 15,
+    lineHeight: 21,
   },
-  uploadBtn: {
-    backgroundColor: Colors.emerald,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
+  btnWrap: {
     marginTop: 6,
   },
-  btnPressed: {
-    opacity: 0.85,
-  },
-  uploadBtnText: {
-    color: Colors.emeraldBg,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  errorBox: {
-    backgroundColor: Colors.redBg,
-    borderColor: Colors.red,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 4,
-  },
-  errorTitle: {
-    color: Colors.redLight,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  errorBody: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-  },
-  successBox: {
-    backgroundColor: Colors.emeraldBg,
-    borderColor: Colors.emerald,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    gap: 10,
-  },
-  successTitle: {
-    color: Colors.emeraldLight,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  summaryGrid: {
+  errorRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'center',
+    padding: 14,
+    gap: 12,
   },
-  metricTile: {
-    width: '48.5%',
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    gap: 2,
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    minHeight: 46,
+    gap: 12,
   },
-  metricValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+  summaryLabel: {
+    fontSize: 15,
   },
-  metricLabel: {
-    color: Colors.textMuted,
-    fontSize: 11,
+  summaryValue: {
+    fontSize: 15,
     fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  emptyHistory: {
+    padding: 20,
   },
   historyRow: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 60,
+    gap: 12,
   },
   historyTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  historyFilename: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '700',
+  rowTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
     flex: 1,
   },
-  historyDate: {
-    color: Colors.textSubtle,
-    fontSize: 11,
+  subheadline: {
+    fontSize: 15,
   },
-  historyMeta: {
-    color: Colors.textMuted,
+  footnote: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  caption: {
     fontSize: 12,
   },
-  mutedText: {
-    color: Colors.textMuted,
-    fontSize: 13,
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
+  flexOne: {
+    flex: 1,
   },
 });

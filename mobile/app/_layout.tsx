@@ -1,12 +1,13 @@
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { useColorScheme } from 'react-native';
 import 'react-native-reanimated';
 
 import { AppConfigProvider } from '@/src/context/AppConfigContext';
-import { Colors } from '@/src/theme/colors';
+import { DarkThemeColors, LightThemeColors } from '@/src/theme/useTheme';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -15,19 +16,6 @@ export const unstable_settings = {
 };
 
 SplashScreen.preventAutoHideAsync();
-
-const RandsafeTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: Colors.emerald,
-    background: Colors.bg,
-    card: Colors.card,
-    text: Colors.text,
-    border: Colors.border,
-    notification: Colors.emerald,
-  },
-};
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -48,10 +36,31 @@ export default function RootLayout() {
     return null;
   }
 
+  return <RootLayoutNav />;
+}
+
+function RootLayoutNav() {
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const palette = isDark ? DarkThemeColors : LightThemeColors;
+
+  const navTheme = {
+    ...(isDark ? DarkTheme : DefaultTheme),
+    colors: {
+      ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
+      primary: palette.tint,
+      background: palette.groupedBg,
+      card: palette.surface,
+      text: palette.label,
+      border: palette.separator,
+      notification: palette.tint,
+    },
+  };
+
   return (
     <AppConfigProvider>
-      <ThemeProvider value={RandsafeTheme}>
-        <StatusBar style="light" />
+      <ThemeProvider value={navTheme}>
+        <StatusBar style="auto" />
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />

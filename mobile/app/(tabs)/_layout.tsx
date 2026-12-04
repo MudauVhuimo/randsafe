@@ -1,38 +1,65 @@
+import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
 
-import { useClientOnlyValue } from '@/components/useClientOnlyValue';
-import { Colors } from '@/src/theme/colors';
+import { hapticSelection } from '@/src/components/AppleUI';
+import { useTheme } from '@/src/theme/useTheme';
 
 export default function TabLayout() {
+  const theme = useTheme();
+
   return (
     <Tabs
+      screenListeners={{
+        tabPress: () => hapticSelection(),
+      }}
       screenOptions={{
-        headerShown: useClientOnlyValue(false, false),
-        tabBarActiveTintColor: Colors.emerald,
-        tabBarInactiveTintColor: Colors.textSubtle,
-        tabBarStyle: {
-          backgroundColor: Colors.cardElevated,
-          borderTopColor: Colors.border,
-          borderTopWidth: 1,
-        },
+        headerShown: false,
+        tabBarActiveTintColor: theme.tint,
+        tabBarInactiveTintColor: theme.tertiaryLabel,
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '600',
+          fontWeight: '500',
+          letterSpacing: -0.1,
         },
+        tabBarStyle:
+          Platform.OS === 'ios'
+            ? {
+                position: 'absolute',
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: theme.separator,
+                backgroundColor: 'transparent',
+                elevation: 0,
+              }
+            : {
+                backgroundColor: theme.surface,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: theme.separator,
+              },
+        tabBarBackground:
+          Platform.OS === 'ios'
+            ? () => (
+                <BlurView
+                  intensity={85}
+                  tint={
+                    theme.isDark
+                      ? 'systemChromeMaterialDark'
+                      : 'systemChromeMaterialLight'
+                  }
+                  style={StyleSheet.absoluteFill}
+                />
+              )
+            : undefined,
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: 'Overview',
           tabBarIcon: ({ color }) => (
             <SymbolView
-              name={{
-                ios: 'shield.lefthalf.filled',
-                android: 'shield',
-                web: 'shield',
-              }}
+              name={{ ios: 'house.fill', android: 'home', web: 'home' }}
               tintColor={color}
               size={22}
             />
@@ -63,7 +90,7 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
-                ios: 'list.bullet.rectangle',
+                ios: 'list.bullet',
                 android: 'receipt_long',
                 web: 'receipt_long',
               }}
@@ -80,9 +107,9 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
-                ios: 'chart.bar.xaxis',
-                android: 'insights',
-                web: 'insights',
+                ios: 'chart.bar.fill',
+                android: 'bar_chart',
+                web: 'bar_chart',
               }}
               tintColor={color}
               size={22}
