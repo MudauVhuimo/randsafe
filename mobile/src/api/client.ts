@@ -1,3 +1,6 @@
+import { File as ExpoFile } from 'expo-file-system';
+import { Platform } from 'react-native';
+
 import type {
   AnalyticsSummaryResponse,
   BudgetEnvelopeDto,
@@ -153,25 +156,35 @@ export async function getCoachInsights(
 
 export async function uploadCapitecCsv(
   cfg: ApiConfig,
-  file: { uri: string; name: string; mimeType?: string }
+  file: { uri: string; name: string; mimeType?: string; webFile?: File }
 ): Promise<ImportSummaryResponse> {
-  const formData = new FormData();
-  formData.append('file', {
-    uri: file.uri,
-    name: file.name || 'capitec_statement.csv',
-    type: file.mimeType || 'text/csv',
-  } as unknown as Blob);
+  let csvContent = '';
 
-  return requestJson<ImportSummaryResponse>(
-    cfg,
-    '/api/v1/imports/csv?bank=CAPITEC',
-    {
-      method: 'POST',
-      body: formData,
-      skipJsonContentType: true,
-      timeoutMs: 30000,
+  if (Platform.OS === 'web') {
+    if (file.webFile) {
+      csvContent = await file.webFile.text();
+    } else {
+      const resp = await fetch(file.uri);
+      csvContent = await resp.text();
     }
-  );
+  } else {
+    const localFile = new ExpoFile(file.uri);
+    csvContent = await localFile.text();
+  }
+
+  if (!csvContent.trim()) {
+    throw new Error('The selected CSV file is empty.');
+  }
+
+  return requestJson<ImportSummaryResponse>(cfg, '/api/v1/imports/csv/raw', {
+    method: 'POST',
+    body: JSON.stringify({
+      bank: 'CAPITEC',
+      filename: file.name || 'capitec_statement.csv',
+      csvContent,
+    }),
+    timeoutMs: 30000,
+  });
 }
 
 export async function listImports(

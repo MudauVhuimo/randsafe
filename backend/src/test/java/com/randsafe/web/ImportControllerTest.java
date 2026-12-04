@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,6 +45,21 @@ class ImportControllerTest {
                 .andExpect(jsonPath("$.bankCode").value("CAPITEC"))
                 .andExpect(jsonPath("$.importedRows").value(10))
                 .andExpect(jsonPath("$.skippedZeroAmountRows").value(1));
+    }
+
+    @Test
+    void uploadRawCsvReturnsCreatedWithSummary() throws Exception {
+        UUID batchId = UUID.randomUUID();
+        when(csvImportService.importCsv(eq("CAPITEC"), eq("capitec_12m.csv"), any()))
+                .thenReturn(new ImportSummaryResponse(
+                        batchId, "CAPITEC", "capitec_12m.csv", 120, 118, 2, 0, 0, Instant.now()));
+
+        mockMvc.perform(post("/api/v1/imports/csv/raw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bank\":\"CAPITEC\",\"filename\":\"capitec_12m.csv\",\"csvContent\":\"Nr,Account\\n1,123\\n\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.filename").value("capitec_12m.csv"))
+                .andExpect(jsonPath("$.importedRows").value(118));
     }
 
     @Test
