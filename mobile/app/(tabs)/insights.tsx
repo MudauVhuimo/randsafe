@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -42,10 +43,6 @@ import {
   PlusIcon,
   SubscriptionArcIcon,
 } from '@/src/components/RandsafeIcons';
-import {
-  type DrilldownQuery,
-  TransactionsDrilldownSheet,
-} from '@/src/components/TransactionsDrilldownSheet';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import {
@@ -65,6 +62,7 @@ const PERIOD_SEGMENTS: { value: PeriodOption; label: string }[] = [
 const CUT_PRESETS = [20, 35, 50, 75] as const;
 
 export default function InsightsScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const { apiConfig, isHydrated, dataVersion } = useAppConfig();
 
@@ -75,7 +73,6 @@ export default function InsightsScreen() {
   const [cutPct, setCutPct] = useState<number>(35);
   const [data, setData] = useState<AnalyticsSummaryResponse | null>(null);
   const [focusedTrendKey, setFocusedTrendKey] = useState<string | null>(null);
-  const [drilldown, setDrilldown] = useState<DrilldownQuery | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -356,13 +353,14 @@ export default function InsightsScreen() {
                         totalCycles={Math.max(1, data.cyclesWithData)}
                         onPress={() => {
                           hapticSelection();
-                          setDrilldown({
-                            title: item.category.name,
-                            subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo across ${data.cyclesWithData} cycles`,
+                          router.push({
+                            pathname: '/drilldown',
                             params: {
+                              title: item.category.name,
+                              subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo across ${data.cyclesWithData} cycles`,
                               from: data.windowStart,
                               to: data.windowEnd,
-                              categoryId: item.category.id,
+                              categoryId: String(item.category.id),
                               sort: 'date_desc',
                             },
                           });
@@ -402,13 +400,14 @@ export default function InsightsScreen() {
                         totalCycles={Math.max(1, data.cyclesWithData)}
                         onPress={() => {
                           hapticSelection();
-                          setDrilldown({
-                            title: item.category.name,
-                            subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo · This cycle ${formatZar(item.currentCycleCents, { wholeRands: true })}`,
+                          router.push({
+                            pathname: '/drilldown',
                             params: {
+                              title: item.category.name,
+                              subtitle: `Avg ${formatZar(item.monthlyAverageCents, { wholeRands: true })}/mo · This cycle ${formatZar(item.currentCycleCents, { wholeRands: true })}`,
                               from: data.windowStart,
                               to: data.windowEnd,
-                              categoryId: item.category.id,
+                              categoryId: String(item.category.id),
                               sort: 'date_desc',
                             },
                           });
@@ -747,14 +746,15 @@ export default function InsightsScreen() {
                 })}
                 onPress={() => {
                   hapticSelection();
-                  setDrilldown({
-                    title: 'Swipes under R50',
-                    subtitle: `Small impulse purchases (${period}M window)`,
+                  router.push({
+                    pathname: '/drilldown',
                     params: {
+                      title: 'Swipes under R50',
+                      subtitle: `Small impulse purchases (${period}M window)`,
                       from: data.windowStart,
                       to: data.windowEnd,
                       entryType: 'EXPENSE',
-                      maxAbsAmountCents: 5000,
+                      maxAbsAmountCents: '5000',
                       sort: 'date_desc',
                     },
                   });
@@ -768,10 +768,11 @@ export default function InsightsScreen() {
                 value={formatZar(data.moneyLeaks.bankFeesTotalCents)}
                 onPress={() => {
                   hapticSelection();
-                  setDrilldown({
-                    title: 'Bank fees',
-                    subtitle: `Bank & insufficient funds fees (${period}M window)`,
+                  router.push({
+                    pathname: '/drilldown',
                     params: {
+                      title: 'Bank fees',
+                      subtitle: `Bank & insufficient funds fees (${period}M window)`,
                       from: data.windowStart,
                       to: data.windowEnd,
                       entryType: 'FEE',
@@ -788,13 +789,14 @@ export default function InsightsScreen() {
                 value={`${formatZar(data.moneyLeaks.recurringAnnualizedCents, { wholeRands: true })}/yr`}
                 onPress={() => {
                   hapticSelection();
-                  setDrilldown({
-                    title: 'Digital subscriptions',
-                    subtitle: `Confirmed subscriptions (${period}M window)`,
+                  router.push({
+                    pathname: '/drilldown',
                     params: {
+                      title: 'Digital subscriptions',
+                      subtitle: `Confirmed subscriptions (${period}M window)`,
                       from: data.windowStart,
                       to: data.windowEnd,
-                      recurringOnly: true,
+                      recurringOnly: 'true',
                       sort: 'date_desc',
                     },
                   });
@@ -821,10 +823,11 @@ export default function InsightsScreen() {
                         <Pressable
                           onPress={() => {
                             hapticSelection();
-                            setDrilldown({
-                              title: m.merchant,
-                              subtitle: `${m.swipeCount} purchases (${period}M window)`,
+                            router.push({
+                              pathname: '/drilldown',
                               params: {
+                                title: m.merchant,
+                                subtitle: `${m.swipeCount} purchases (${period}M window)`,
                                 from: data.windowStart,
                                 to: data.windowEnd,
                                 displayName: m.merchant,
@@ -885,11 +888,6 @@ export default function InsightsScreen() {
           </>
         )}
       </ScrollView>
-
-      <TransactionsDrilldownSheet
-        query={drilldown}
-        onClose={() => setDrilldown(null)}
-      />
     </SafeAreaView>
   );
 }

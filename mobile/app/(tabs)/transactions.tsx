@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -8,7 +9,6 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -19,12 +19,10 @@ import {
   getSafeToSpend,
   listCategories,
   listTransactions,
-  recategoriseTransaction,
 } from '@/src/api/client';
 import type {
   CategoryDto,
   EntryType,
-  SpendingGroup,
   TransactionDto,
   TransactionSort,
 } from '@/src/api/types';
@@ -32,7 +30,6 @@ import {
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
-  hapticSuccess,
   SheetHeader,
 } from '@/src/components/AppleUI';
 import {
@@ -53,7 +50,6 @@ import {
   formatDayHeading,
   formatZar,
   shiftCycleKey,
-  suggestRulePattern,
 } from '@/src/utils/format';
 
 type QuickFilter = 'ALL' | 'EXPENSE' | 'INCOME' | 'PENDING' | 'RECURRING';
@@ -79,29 +75,10 @@ interface DaySection {
   data: TransactionDto[];
 }
 
-export function describeSpendingGroup(group: SpendingGroup): string {
-  switch (group) {
-    case 'ESSENTIAL':
-      return 'Fixed essential · counts in budget';
-    case 'WANT':
-      return 'Flexible spend · counts in budget';
-    case 'FEE':
-      return 'Bank fee · counts in budget';
-    case 'INCOME':
-      return 'Base allowance · sets monthly budget';
-    case 'EXTRA_INCOME':
-      return 'Extra money · adds 100% to spendable budget';
-    case 'SAVINGS_TRANSFER':
-      return 'Savings transfer · tracked separately';
-    case 'PASS_THROUGH':
-      return 'Transfer / Pass-through · excluded from budget';
-  }
-}
-
 export default function ActivityScreen() {
+  const router = useRouter();
   const theme = useTheme();
-  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
-    useAppConfig();
+  const { apiConfig, isHydrated, dataVersion } = useAppConfig();
 
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [items, setItems] = useState<TransactionDto[]>([]);
@@ -126,13 +103,6 @@ export default function ActivityScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Transaction Detail & Recategorise Sheet State
-  const [editingTx, setEditingTx] = useState<TransactionDto | null>(null);
-  const [pickedCatId, setPickedCatId] = useState<number | null>(null);
-  const [createRule, setCreateRule] = useState(false);
-  const [rulePattern, setRulePattern] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchInput), 280);
@@ -245,49 +215,12 @@ export default function ActivityScreen() {
   const activeSortLabel =
     SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort';
 
-  const hasEditChanged =
-    editingTx !== null &&
-    pickedCatId !== null &&
-    (pickedCatId !== editingTx.category.id || createRule);
-
-  const selectedEditCategory =
-    categories.find((c) => c.id === pickedCatId) ?? editingTx?.category ?? null;
-
-  function openRecategorise(tx: TransactionDto) {
+  function openTransactionDetail(tx: TransactionDto) {
     hapticSelection();
-    setEditingTx(tx);
-    setPickedCatId(tx.category.id);
-    setCreateRule(false);
-    setRulePattern(suggestRulePattern(tx.description));
-  }
-
-  async function handleSaveOrCloseDetail() {
-    if (!editingTx || pickedCatId == null) return;
-    // Never lock or mutate when user simply opened the sheet to check what type a transaction is!
-    if (!hasEditChanged) {
-      setEditingTx(null);
-      return;
-    }
-    setSavingEdit(true);
-    try {
-      const updated = await recategoriseTransaction(apiConfig, editingTx.id, {
-        categoryId: pickedCatId,
-        createRule,
-        rulePattern: createRule ? rulePattern.trim() : null,
-      });
-      setItems((prev) =>
-        prev.map((row) => (row.id === updated.id ? updated : row))
-      );
-      setEditingTx(null);
-      hapticSuccess();
-      bumpDataVersion();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to update category'
-      );
-    } finally {
-      setSavingEdit(false);
-    }
+    router.push({
+      pathname: '/transaction/[id]',
+      params: { id: tx.id },
+    });
   }
 
   return (
@@ -575,7 +508,7 @@ export default function ActivityScreen() {
                 ]}>
                 {index > 0 && <HairlineSeparator insetLeft={34} />}
                 <Pressable
-                  onPress={() => openRecategorise(item)}
+                  onPress={() => openTransactionDetail(item)}
                   style={({ pressed }) => [
                     styles.txRow,
                     pressed && { backgroundColor: theme.surfaceTertiary },
@@ -761,159 +694,6 @@ export default function ActivityScreen() {
               ))}
             </GroupedCard>
           </ScrollView>
-        </SafeAreaView>
-      </Modal>
-
-      {/* Transaction Details & Category Sheet (Inspect without accidentally locking!) */}
-      <Modal
-        visible={editingTx !== null}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        onRequestClose={() => setEditingTx(null)}>
-        <SafeAreaView
-          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
-          edges={['top', 'bottom']}>
-          <SheetHeader
-            title="Transaction"
-            onCancel={() => setEditingTx(null)}
-            onDone={handleSaveOrCloseDetail}
-            doneLabel={hasEditChanged ? 'Save' : 'Done'}
-            saving={savingEdit}
-          />
-          {editingTx && (
-            <ScrollView
-              contentContainerStyle={styles.sheetScroll}
-              showsVerticalScrollIndicator={false}>
-              <GroupedCard style={styles.sheetSummary}>
-                <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
-                  {editingTx.displayName || editingTx.description}
-                </Text>
-                <Text
-                  style={[
-                    styles.sheetTxAmount,
-                    styles.tabular,
-                    {
-                      color:
-                        editingTx.amountCents > 0
-                          ? theme.positive
-                          : theme.label,
-                    },
-                  ]}>
-                  {formatZar(editingTx.amountCents, { showPlus: true })}
-                </Text>
-                {selectedEditCategory && (
-                  <Text
-                    style={[
-                      styles.budgetTypeText,
-                      { color: theme.tint },
-                    ]}>
-                    {describeSpendingGroup(selectedEditCategory.spendingGroup)}
-                  </Text>
-                )}
-                <Text
-                  style={[
-                    styles.sheetTxOrig,
-                    { color: theme.secondaryLabel },
-                  ]}>
-                  {formatDateTime(editingTx.transactionAt)}
-                </Text>
-                <Text
-                  style={[
-                    styles.sheetTxRaw,
-                    { color: theme.tertiaryLabel },
-                  ]}>
-                  Bank statement: {editingTx.description}
-                  {editingTx.originalDescription &&
-                  editingTx.originalDescription !== editingTx.description
-                    ? `\n${editingTx.originalDescription}`
-                    : ''}
-                </Text>
-              </GroupedCard>
-
-              <GroupedCard>
-                <View style={styles.switchRow}>
-                  <View style={styles.flexOne}>
-                    <Text style={[styles.rowTitle, { color: theme.label }]}>
-                      Always apply to this merchant
-                    </Text>
-                    <Text
-                      style={[
-                        styles.footnote,
-                        { color: theme.secondaryLabel },
-                      ]}>
-                      Updates matching transactions and future imports
-                    </Text>
-                  </View>
-                  <Switch
-                    value={createRule}
-                    onValueChange={setCreateRule}
-                    trackColor={{
-                      false: theme.surfaceSecondary,
-                      true: theme.tint,
-                    }}
-                  />
-                </View>
-
-                {createRule && (
-                  <>
-                    <HairlineSeparator insetLeft={16} />
-                    <View style={styles.patternRow}>
-                      <Text
-                        style={[
-                          styles.footnote,
-                          { color: theme.secondaryLabel },
-                        ]}>
-                        Match text
-                      </Text>
-                      <TextInput
-                        value={rulePattern}
-                        onChangeText={setRulePattern}
-                        placeholder="Merchant keyword"
-                        placeholderTextColor={theme.tertiaryLabel}
-                        autoCapitalize="none"
-                        style={[styles.patternInput, { color: theme.label }]}
-                      />
-                    </View>
-                  </>
-                )}
-              </GroupedCard>
-
-              <GroupedCard>
-                {categories.map((cat, idx) => {
-                  const selected = pickedCatId === cat.id;
-                  return (
-                    <React.Fragment key={cat.id}>
-                      {idx > 0 && <HairlineSeparator insetLeft={34} />}
-                      <Pressable
-                        onPress={() => {
-                          hapticSelection();
-                          setPickedCatId(cat.id);
-                        }}
-                        style={styles.catChoiceRow}>
-                        <View
-                          style={[
-                            styles.categoryDot,
-                            { backgroundColor: cat.colorHex },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.rowTitle,
-                            styles.flexOne,
-                            { color: theme.label },
-                          ]}>
-                          {cat.name}
-                        </Text>
-                        {selected && (
-                          <CheckIcon size={16} color={theme.tint} />
-                        )}
-                      </Pressable>
-                    </React.Fragment>
-                  );
-                })}
-              </GroupedCard>
-            </ScrollView>
-          )}
         </SafeAreaView>
       </Modal>
     </SafeAreaView>

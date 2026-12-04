@@ -2,8 +2,6 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,13 +16,10 @@ import {
   getAnalyticsSummary,
   getCoachInsights,
   getSafeToSpend,
-  updateIncomeBucket,
 } from '@/src/api/client';
 import type {
   AnalyticsSummaryResponse,
   CoachInsightResponse,
-  DepositItem,
-  IncomeBucket,
   SafeToSpendResponse,
 } from '@/src/api/types';
 import {
@@ -32,13 +27,10 @@ import {
   GroupedCard,
   HairlineSeparator,
   hapticSelection,
-  hapticSuccess,
   LiquidGlassSurface,
   PrimaryButton,
   SectionFooter,
   SectionHeader,
-  SegmentedControl,
-  SheetHeader,
 } from '@/src/components/AppleUI';
 import {
   CardIcon,
@@ -53,31 +45,19 @@ import {
   UploadArrowIcon,
   VaultLockIcon,
 } from '@/src/components/RandsafeIcons';
-import {
-  type DrilldownQuery,
-  TransactionsDrilldownSheet,
-} from '@/src/components/TransactionsDrilldownSheet';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import {
   formatCycleLabel,
-  formatDateTime,
   formatShortDate,
   formatZar,
   shiftCycleKey,
 } from '@/src/utils/format';
 
-const INCOME_BUCKET_OPTIONS: { value: IncomeBucket; label: string }[] = [
-  { value: 'ALLOWANCE', label: 'Allowance' },
-  { value: 'EXTRA', label: 'Extra' },
-  { value: 'EXCLUDED', label: 'Exclude' },
-];
-
 export default function TodayScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { apiConfig, isHydrated, dataVersion, bumpDataVersion } =
-    useAppConfig();
+  const { apiConfig, isHydrated, dataVersion } = useAppConfig();
 
   const [selectedCycle, setSelectedCycle] = useState<string | undefined>(
     undefined
@@ -92,13 +72,6 @@ export default function TodayScreen() {
   const [loadingCoach, setLoadingCoach] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
-  const [optimisticBuckets, setOptimisticBuckets] = useState<
-    Record<string, IncomeBucket>
-  >({});
-  const [bucketError, setBucketError] = useState<string | null>(null);
-  const [drilldown, setDrilldown] = useState<DrilldownQuery | null>(null);
 
   const loadCoach = useCallback(
     async (cycleKey?: string, forceRefresh = false) => {
@@ -127,7 +100,6 @@ export default function TodayScreen() {
           getAnalyticsSummary(apiConfig, cycleKey, 12).catch(() => null),
         ]);
         setDashboard(dash);
-        setOptimisticBuckets({});
         if (summary) setAnalytics(summary);
         void loadCoach(dash.cycleKey, false);
       } catch (err) {
@@ -152,28 +124,6 @@ export default function TodayScreen() {
     if (!dashboard) return;
     hapticSelection();
     setSelectedCycle(shiftCycleKey(dashboard.cycleKey, delta));
-  }
-
-  async function handleSetDepositBucket(
-    deposit: DepositItem,
-    nextBucket: IncomeBucket
-  ) {
-    setBucketError(null);
-    setOptimisticBuckets((prev) => ({ ...prev, [deposit.id]: nextBucket }));
-    try {
-      await updateIncomeBucket(apiConfig, deposit.id, nextBucket);
-      hapticSuccess();
-      bumpDataVersion();
-    } catch (err) {
-      setOptimisticBuckets((prev) => {
-        const copy = { ...prev };
-        delete copy[deposit.id];
-        return copy;
-      });
-      setBucketError(
-        err instanceof Error ? err.message : 'Unable to update deposit bucket'
-      );
-    }
   }
 
   const hasTransactions =
@@ -419,10 +369,11 @@ export default function TodayScreen() {
                   <Pressable
                     onPress={() => {
                       hapticSelection();
-                      setDrilldown({
-                        title: `Spent · ${formatCycleLabel(dashboard.cycleKey)}`,
-                        subtitle: `${formatShortDate(dashboard.cycleStart)} – ${formatShortDate(dashboard.cycleEnd)}`,
+                      router.push({
+                        pathname: '/drilldown',
                         params: {
+                          title: `Spent · ${formatCycleLabel(dashboard.cycleKey)}`,
+                          subtitle: `${formatShortDate(dashboard.cycleStart)} – ${formatShortDate(dashboard.cycleEnd)}`,
                           from: dashboard.cycleStart,
                           to: dashboard.cycleEnd,
                           entryType: 'EXPENSE',
@@ -451,7 +402,10 @@ export default function TodayScreen() {
                   <Pressable
                     onPress={() => {
                       hapticSelection();
-                      setIncomeSheetOpen(true);
+                      router.push({
+                        pathname: '/money-in',
+                        params: { cycleKey: dashboard.cycleKey },
+                      });
                     }}
                     hitSlop={8}
                     style={({ pressed }) => [
@@ -497,10 +451,15 @@ export default function TodayScreen() {
                 })}
                 onPress={() => {
                   hapticSelection();
-                  setDrilldown({
-                    title: 'Digital subscriptions',
-                    subtitle: 'Active digital subscriptions billed in the last 45 days',
-                    params: { recurringOnly: true, sort: 'date_desc' },
+                  router.push({
+                    pathname: '/drilldown',
+                    params: {
+                      title: 'Digital subscriptions',
+                      subtitle:
+                        'Active digital subscriptions billed in the last 45 days',
+                      recurringOnly: 'true',
+                      sort: 'date_desc',
+                    },
                   });
                 }}
               />
@@ -575,12 +534,13 @@ export default function TodayScreen() {
                         <Pressable
                           onPress={() => {
                             hapticSelection();
-                            setDrilldown({
-                              title: sub.merchant,
-                              subtitle: `Usually debits around day ${sub.typicalDayOfMonth} (${paydayOffset})`,
+                            router.push({
+                              pathname: '/drilldown',
                               params: {
+                                title: sub.merchant,
+                                subtitle: `Usually debits around day ${sub.typicalDayOfMonth} (${paydayOffset})`,
                                 displayName: sub.merchant,
-                                recurringOnly: true,
+                                recurringOnly: 'true',
                                 entryType: 'EXPENSE',
                                 sort: 'date_desc',
                               },
@@ -875,13 +835,14 @@ export default function TodayScreen() {
                         <Pressable
                           onPress={() => {
                             hapticSelection();
-                            setDrilldown({
-                              title: env.category.name,
-                              subtitle: `${formatCycleLabel(dashboard.cycleKey)} cap: ${formatZar(env.limitCents, { wholeRands: true })}`,
+                            router.push({
+                              pathname: '/drilldown',
                               params: {
+                                title: env.category.name,
+                                subtitle: `${formatCycleLabel(dashboard.cycleKey)} cap: ${formatZar(env.limitCents, { wholeRands: true })}`,
                                 from: dashboard.cycleStart,
                                 to: dashboard.cycleEnd,
-                                categoryId: env.category.id,
+                                categoryId: String(env.category.id),
                                 sort: 'date_desc',
                               },
                             });
@@ -922,146 +883,6 @@ export default function TodayScreen() {
           </>
         )}
       </ScrollView>
-
-      {/* Universal Clickable Drilldown Sheet */}
-      <TransactionsDrilldownSheet
-        query={drilldown}
-        onClose={() => setDrilldown(null)}
-      />
-
-      {/* 3-Way Cycle Money In Sheet (Allowance · Extra · Exclude) */}
-      <Modal
-        visible={incomeSheetOpen}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        onRequestClose={() => setIncomeSheetOpen(false)}>
-        <SafeAreaView
-          style={[styles.safe, { backgroundColor: theme.groupedBg }]}
-          edges={['top', 'bottom']}>
-          <SheetHeader
-            title="Money In"
-            onCancel={() => setIncomeSheetOpen(false)}
-            onDone={() => setIncomeSheetOpen(false)}
-            doneLabel="Done"
-          />
-          {dashboard && (
-            <ScrollView contentContainerStyle={styles.sheetScroll}>
-              <GroupedCard style={styles.sheetHero}>
-                <Text
-                  style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                  Allowance + extra money ({formatCycleLabel(dashboard.cycleKey)})
-                </Text>
-                <Text
-                  style={[
-                    styles.sheetHeroAmount,
-                    styles.tabular,
-                    { color: theme.label },
-                  ]}>
-                  {formatZar(dashboard.cycleIncomeCents + extraCents)}
-                </Text>
-                <Text
-                  style={[
-                    styles.footnote,
-                    styles.tabular,
-                    { color: theme.secondaryLabel },
-                  ]}>
-                  Allowance {formatZar(dashboard.cycleIncomeCents, { wholeRands: true })}
-                  {extraCents > 0
-                    ? ` · Extra ${formatZar(extraCents, { wholeRands: true })}`
-                    : ''}
-                  {dashboard.excludedDepositsCents > 0
-                    ? ` · ${formatZar(dashboard.excludedDepositsCents, { wholeRands: true })} excluded`
-                    : ''}
-                </Text>
-              </GroupedCard>
-
-              <SectionFooter text="Only your recurring Allowance sets your savings target. Flip extra spending money (e.g. takeaway cash from family) to Extra so it adds 100% to your budget without flagging you over budget." />
-
-              {bucketError && (
-                <GroupedCard style={styles.alertCard}>
-                  <Text style={[styles.footnote, { color: theme.destructive }]}>
-                    {bucketError}
-                  </Text>
-                </GroupedCard>
-              )}
-
-              <GroupedCard>
-                {dashboard.cycleDeposits.length === 0 ? (
-                  <View style={styles.emptyHistory}>
-                    <Text
-                      style={[
-                        styles.subheadline,
-                        { color: theme.secondaryLabel },
-                      ]}>
-                      No deposits recorded in this cycle.
-                    </Text>
-                  </View>
-                ) : (
-                  dashboard.cycleDeposits.map((dep, idx) => {
-                    const currentBucket: IncomeBucket =
-                      optimisticBuckets[dep.id] ??
-                      dep.incomeBucket ??
-                      (dep.category.slug === 'income-allowance'
-                        ? 'ALLOWANCE'
-                        : dep.category.slug === 'extra-money'
-                          ? 'EXTRA'
-                          : 'EXCLUDED');
-
-                    return (
-                      <React.Fragment key={dep.id}>
-                        {idx > 0 && <HairlineSeparator insetLeft={16} />}
-                        <View style={styles.depositBlock}>
-                          <View style={styles.rowBetween}>
-                            <View style={styles.flexOne}>
-                              <Text
-                                style={[
-                                  styles.rowTitle,
-                                  { color: theme.label },
-                                ]}
-                                numberOfLines={1}>
-                                {dep.displayName || dep.description}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.footnote,
-                                  styles.tabular,
-                                  { color: theme.secondaryLabel },
-                                ]}>
-                                {formatDateTime(dep.transactionAt)}
-                              </Text>
-                            </View>
-                            <Text
-                              style={[
-                                styles.rowAmount,
-                                styles.tabular,
-                                {
-                                  color:
-                                    currentBucket === 'EXCLUDED'
-                                      ? theme.secondaryLabel
-                                      : theme.positive,
-                                },
-                              ]}>
-                              {formatZar(dep.amountCents, { showPlus: true })}
-                            </Text>
-                          </View>
-
-                          <SegmentedControl
-                            options={INCOME_BUCKET_OPTIONS}
-                            value={currentBucket}
-                            onChange={(next) =>
-                              void handleSetDepositBucket(dep, next)
-                            }
-                          />
-                        </View>
-                      </React.Fragment>
-                    );
-                  })
-                )}
-              </GroupedCard>
-            </ScrollView>
-          )}
-        </SafeAreaView>
-      </Modal>
     </SafeAreaView>
   );
 }

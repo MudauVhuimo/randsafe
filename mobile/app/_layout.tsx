@@ -61,13 +61,36 @@ function RootLayoutNav() {
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style="auto" />
-      <Stack>
+      <Stack
+        screenOptions={{
+          headerBackButtonDisplayMode: 'minimal',
+          headerShadowVisible: false,
+          headerTintColor: theme.tint,
+          headerStyle: { backgroundColor: theme.groupedBg },
+          headerTitleStyle: {
+            color: theme.label,
+            fontSize: 17,
+            fontWeight: '600',
+          },
+          contentStyle: { backgroundColor: theme.groupedBg },
+        }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="money-in"
+          options={{ title: 'Money In' }}
+        />
+        <Stack.Screen
+          name="drilldown"
+          options={{ title: 'Transactions' }}
+        />
+        <Stack.Screen
+          name="transaction/[id]"
+          options={{ title: 'Transaction' }}
+        />
         <Stack.Screen
           name="import"
           options={{ presentation: 'modal', headerShown: false }}
         />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
       </Stack>
     </ThemeProvider>
   );

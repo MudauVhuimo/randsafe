@@ -391,6 +391,24 @@ export function RefreshIcon({
   );
 }
 
+export function EditPencilIcon({
+  size = 15,
+  color,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M15.8 5.2l3 3L8.2 18.8 4.5 19.5l.7-3.7L15.8 5.2z"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 export function CloseCircleIcon({
   size = 16,
   color,
