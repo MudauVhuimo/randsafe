@@ -51,6 +51,7 @@ import {
   SegmentedControl,
   SheetHeader,
 } from '@/src/components/AppleUI';
+import { AppearanceControls } from '@/src/components/AppearanceSheet';
 import { useAppConfig } from '@/src/context/AppConfigContext';
 import { useTheme } from '@/src/theme/useTheme';
 import { formatCycleLabel, formatZar, shiftCycleKey } from '@/src/utils/format';
@@ -813,7 +814,7 @@ export default function PlanScreen() {
                   />
                 )}
                 <Text style={[styles.actionLinkText, { color: theme.tint }]}>
-                  Organise categories with AI
+                  Re-analyse &amp; clean all transactions
                 </Text>
               </Pressable>
               <HairlineSeparator insetLeft={16} />
@@ -859,7 +860,7 @@ export default function PlanScreen() {
                 </Text>
               </Pressable>
             </GroupedCard>
-            <SectionFooter text="AI batches unique merchant names in one free-tier request, creates reusable rules, and flags recurring subscriptions automatically." />
+            <SectionFooter text="Cleanup runs automatically whenever you import a CSV. Use this only if you want to re-run full AI categorisation manually." />
 
             <SectionHeader title={`Active rules (${rules.length})`} compact />
             <GroupedCard>
@@ -903,6 +904,8 @@ export default function PlanScreen() {
         {/* SYSTEM TAB */}
         {section === 'SYSTEM' && (
           <>
+            <AppearanceControls />
+
             <SectionHeader title="Statements" compact />
             <GroupedCard>
               <Pressable

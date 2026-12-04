@@ -1,31 +1,42 @@
 import { useColorScheme } from 'react-native';
 
+import {
+  type BrandPalette,
+  useAppConfig,
+} from '@/src/context/AppConfigContext';
+
 export interface AppTheme {
   isDark: boolean;
-  // Randsafe Adaptive Apple Surfaces
+  palette: BrandPalette;
+  // Pure Apple Neutral Surfaces
   groupedBg: string;
   surface: string;
   surfaceSecondary: string;
   surfaceTertiary: string;
   separator: string;
-  // Bespoke Randsafe Vault Card (Signature Brand Artifact)
-  vaultBg: string;
-  vaultSurface: string;
-  vaultBorder: string;
-  vaultText: string;
-  vaultSecondary: string;
-  vaultGold: string;
-  vaultTrack: string;
+  // Clean White-Filled Liquid Glass Tokens
+  glassTint: string;
+  glassFallbackBg: string;
+  glassBorder: string;
+  // Deep Blue Hero Card Tokens
+  heroBg: string;
+  heroSurface: string;
+  heroBorder: string;
+  heroText: string;
+  heroSecondary: string;
+  heroAccent: string;
+  heroTrack: string;
   // iOS Label Hierarchy
   label: string;
   secondaryLabel: string;
   tertiaryLabel: string;
-  // Reserve Pine Signature Tint + Semantic System Colors
+  // Brand Palette Tint + Harmonious Accents
   tint: string;
   tintSoft: string;
   onTint: string;
-  gold: string;
-  goldSoft: string;
+  accentSoft: string;
+  logoBg: string;
+  // Semantic Status Colors
   positive: string;
   positiveSoft: string;
   warning: string;
@@ -34,6 +45,8 @@ export interface AppTheme {
   destructiveSoft: string;
   blue: string;
   blueSoft: string;
+  cashTint: string;
+  cashSoft: string;
   cardShadow: {
     shadowColor: string;
     shadowOpacity: number;
@@ -43,103 +56,234 @@ export interface AppTheme {
   };
 }
 
-export const LightThemeColors: AppTheme = {
-  isDark: false,
-  groupedBg: '#F4F5F2',
-  surface: '#FFFFFF',
-  surfaceSecondary: '#E7E9E4',
-  surfaceTertiary: '#EFF1EC',
-  separator: 'rgba(28, 36, 31, 0.11)',
+interface PaletteTokens {
+  tint: string;
+  tintSoft: string;
+  onTint: string;
+  accentSoft: string;
+  logoBg: string;
+  heroBg: string;
+  heroSurface: string;
+  heroBorder: string;
+  heroAccent: string;
+  blue: string;
+  blueSoft: string;
+  cashTint: string;
+  cashSoft: string;
+}
 
-  vaultBg: '#0E3427',
-  vaultSurface: 'rgba(255, 255, 255, 0.08)',
-  vaultBorder: 'rgba(216, 179, 102, 0.30)',
-  vaultText: '#F7F8F5',
-  vaultSecondary: 'rgba(247, 248, 245, 0.68)',
-  vaultGold: '#E1BD6E',
-  vaultTrack: 'rgba(255, 255, 255, 0.16)',
-
-  label: '#111613',
-  secondaryLabel: 'rgba(17, 22, 19, 0.62)',
-  tertiaryLabel: 'rgba(17, 22, 19, 0.40)',
-
-  tint: '#0F5C40',
-  tintSoft: 'rgba(15, 92, 64, 0.10)',
-  onTint: '#FFFFFF',
-
-  gold: '#A67B28',
-  goldSoft: 'rgba(166, 123, 40, 0.12)',
-
-  positive: '#177A48',
-  positiveSoft: 'rgba(23, 122, 72, 0.11)',
-
-  warning: '#B96B00',
-  warningSoft: 'rgba(217, 119, 6, 0.13)',
-
-  destructive: '#C8232C',
-  destructiveSoft: 'rgba(200, 35, 44, 0.10)',
-
-  blue: '#1E6091',
-  blueSoft: 'rgba(30, 96, 145, 0.11)',
-
-  cardShadow: {
-    shadowColor: '#0E241C',
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
+const LIGHT_PALETTES: Record<BrandPalette, PaletteTokens> = {
+  nordic: {
+    tint: '#2B5B84',
+    tintSoft: 'rgba(43, 91, 132, 0.11)',
+    onTint: '#FFFFFF',
+    accentSoft: '#6EA3C7',
+    logoBg: '#2B5B84',
+    heroBg: '#1C3F60',
+    heroSurface: 'rgba(255, 255, 255, 0.10)',
+    heroBorder: 'rgba(255, 255, 255, 0.16)',
+    heroAccent: '#90C8EE',
+    blue: '#2B5B84',
+    blueSoft: 'rgba(43, 91, 132, 0.11)',
+    cashTint: '#5E81AC',
+    cashSoft: 'rgba(94, 129, 172, 0.12)',
+  },
+  sapphire: {
+    tint: '#007AFF',
+    tintSoft: 'rgba(0, 122, 255, 0.11)',
+    onTint: '#FFFFFF',
+    accentSoft: '#5AC8FA',
+    logoBg: '#007AFF',
+    heroBg: '#0B2E58',
+    heroSurface: 'rgba(255, 255, 255, 0.10)',
+    heroBorder: 'rgba(255, 255, 255, 0.16)',
+    heroAccent: '#7CC4FF',
+    blue: '#007AFF',
+    blueSoft: 'rgba(0, 122, 255, 0.11)',
+    cashTint: '#32ADE6',
+    cashSoft: 'rgba(50, 173, 230, 0.13)',
+  },
+  mono: {
+    tint: '#007AFF',
+    tintSoft: 'rgba(0, 122, 255, 0.10)',
+    onTint: '#FFFFFF',
+    accentSoft: '#8E8E93',
+    logoBg: '#1C1C1E',
+    heroBg: '#1C1C1E',
+    heroSurface: 'rgba(255, 255, 255, 0.09)',
+    heroBorder: 'rgba(255, 255, 255, 0.14)',
+    heroAccent: '#64D2FF',
+    blue: '#3A3A3C',
+    blueSoft: 'rgba(60, 60, 67, 0.10)',
+    cashTint: '#636366',
+    cashSoft: 'rgba(99, 99, 102, 0.12)',
   },
 };
 
-export const DarkThemeColors: AppTheme = {
-  isDark: true,
-  groupedBg: '#000000',
-  surface: '#161917',
-  surfaceSecondary: '#242926',
-  surfaceTertiary: '#2E3430',
-  separator: 'rgba(218, 232, 223, 0.14)',
-
-  vaultBg: '#0D261D',
-  vaultSurface: 'rgba(255, 255, 255, 0.06)',
-  vaultBorder: 'rgba(225, 189, 110, 0.28)',
-  vaultText: '#F6F8F6',
-  vaultSecondary: 'rgba(246, 248, 246, 0.66)',
-  vaultGold: '#E4C072',
-  vaultTrack: 'rgba(255, 255, 255, 0.14)',
-
-  label: '#F5F7F5',
-  secondaryLabel: 'rgba(235, 242, 237, 0.64)',
-  tertiaryLabel: 'rgba(235, 242, 237, 0.38)',
-
-  tint: '#34D17A',
-  tintSoft: 'rgba(52, 209, 122, 0.15)',
-  onTint: '#042212',
-
-  gold: '#E4C072',
-  goldSoft: 'rgba(228, 192, 114, 0.15)',
-
-  positive: '#34D17A',
-  positiveSoft: 'rgba(52, 209, 122, 0.15)',
-
-  warning: '#FFAC33',
-  warningSoft: 'rgba(255, 172, 51, 0.16)',
-
-  destructive: '#FF5A52',
-  destructiveSoft: 'rgba(255, 90, 82, 0.16)',
-
-  blue: '#4EA3E8',
-  blueSoft: 'rgba(78, 163, 232, 0.16)',
-
-  cardShadow: {
-    shadowColor: '#000000',
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 0,
+const DARK_PALETTES: Record<BrandPalette, PaletteTokens> = {
+  nordic: {
+    tint: '#5FA8D3',
+    tintSoft: 'rgba(95, 168, 211, 0.16)',
+    onTint: '#061926',
+    accentSoft: '#8EC5E4',
+    logoBg: '#2B5B84',
+    heroBg: '#152E46',
+    heroSurface: 'rgba(255, 255, 255, 0.08)',
+    heroBorder: 'rgba(142, 197, 228, 0.22)',
+    heroAccent: '#8EC5E4',
+    blue: '#5FA8D3',
+    blueSoft: 'rgba(95, 168, 211, 0.16)',
+    cashTint: '#81A1C1',
+    cashSoft: 'rgba(129, 161, 193, 0.16)',
+  },
+  sapphire: {
+    tint: '#0A84FF',
+    tintSoft: 'rgba(10, 132, 255, 0.17)',
+    onTint: '#FFFFFF',
+    accentSoft: '#64D2FF',
+    logoBg: '#0A84FF',
+    heroBg: '#092444',
+    heroSurface: 'rgba(255, 255, 255, 0.08)',
+    heroBorder: 'rgba(100, 210, 255, 0.22)',
+    heroAccent: '#64D2FF',
+    blue: '#0A84FF',
+    blueSoft: 'rgba(10, 132, 255, 0.17)',
+    cashTint: '#64D2FF',
+    cashSoft: 'rgba(100, 210, 255, 0.16)',
+  },
+  mono: {
+    tint: '#0A84FF',
+    tintSoft: 'rgba(10, 132, 255, 0.17)',
+    onTint: '#FFFFFF',
+    accentSoft: '#AEAEB2',
+    logoBg: '#2C2C2E',
+    heroBg: '#1C1C1E',
+    heroSurface: 'rgba(255, 255, 255, 0.08)',
+    heroBorder: 'rgba(255, 255, 255, 0.16)',
+    heroAccent: '#64D2FF',
+    blue: '#AEAEB2',
+    blueSoft: 'rgba(174, 174, 178, 0.15)',
+    cashTint: '#98989D',
+    cashSoft: 'rgba(152, 152, 157, 0.16)',
   },
 };
+
+export function buildTheme(isDark: boolean, palette: BrandPalette): AppTheme {
+  const p = isDark ? DARK_PALETTES[palette] : LIGHT_PALETTES[palette];
+
+  if (isDark) {
+    return {
+      isDark: true,
+      palette,
+      groupedBg: '#000000',
+      surface: '#1C1C1E',
+      surfaceSecondary: '#2C2C2E',
+      surfaceTertiary: '#3A3A3C',
+      separator: 'rgba(84, 84, 88, 0.45)',
+
+      glassTint: 'rgba(255, 255, 255, 0.16)',
+      glassFallbackBg: 'rgba(255, 255, 255, 0.14)',
+      glassBorder: 'rgba(255, 255, 255, 0.22)',
+
+      heroBg: p.heroBg,
+      heroSurface: p.heroSurface,
+      heroBorder: p.heroBorder,
+      heroText: '#FFFFFF',
+      heroSecondary: 'rgba(255, 255, 255, 0.70)',
+      heroAccent: p.heroAccent,
+      heroTrack: 'rgba(255, 255, 255, 0.18)',
+
+      label: '#FFFFFF',
+      secondaryLabel: 'rgba(235, 235, 245, 0.65)',
+      tertiaryLabel: 'rgba(235, 235, 245, 0.36)',
+
+      tint: p.tint,
+      tintSoft: p.tintSoft,
+      onTint: p.onTint,
+      accentSoft: p.accentSoft,
+      logoBg: p.logoBg,
+
+      positive: '#30D158',
+      positiveSoft: 'rgba(48, 209, 88, 0.16)',
+
+      warning: '#FF9F0A',
+      warningSoft: 'rgba(255, 159, 10, 0.16)',
+
+      destructive: '#FF453A',
+      destructiveSoft: 'rgba(255, 69, 58, 0.16)',
+
+      blue: p.blue,
+      blueSoft: p.blueSoft,
+      cashTint: p.cashTint,
+      cashSoft: p.cashSoft,
+
+      cardShadow: {
+        shadowColor: '#000000',
+        shadowOpacity: 0,
+        shadowRadius: 0,
+        shadowOffset: { width: 0, height: 0 },
+        elevation: 0,
+      },
+    };
+  }
+
+  return {
+    isDark: false,
+    palette,
+    groupedBg: '#F2F2F7',
+    surface: '#FFFFFF',
+    surfaceSecondary: '#E5E5EA',
+    surfaceTertiary: '#F2F2F7',
+    separator: 'rgba(60, 60, 67, 0.14)',
+
+    glassTint: 'rgba(255, 255, 255, 0.88)',
+    glassFallbackBg: '#FFFFFF',
+    glassBorder: 'rgba(255, 255, 255, 0.92)',
+
+    heroBg: p.heroBg,
+    heroSurface: p.heroSurface,
+    heroBorder: p.heroBorder,
+    heroText: '#FFFFFF',
+    heroSecondary: 'rgba(255, 255, 255, 0.72)',
+    heroAccent: p.heroAccent,
+    heroTrack: 'rgba(255, 255, 255, 0.20)',
+
+    label: '#1C1C1E',
+    secondaryLabel: 'rgba(60, 60, 67, 0.65)',
+    tertiaryLabel: 'rgba(60, 60, 67, 0.36)',
+
+    tint: p.tint,
+    tintSoft: p.tintSoft,
+    onTint: p.onTint,
+    accentSoft: p.accentSoft,
+    logoBg: p.logoBg,
+
+    positive: '#248A3D',
+    positiveSoft: 'rgba(36, 138, 61, 0.11)',
+
+    warning: '#C97A00',
+    warningSoft: 'rgba(255, 149, 0, 0.13)',
+
+    destructive: '#D70015',
+    destructiveSoft: 'rgba(215, 0, 21, 0.10)',
+
+    blue: p.blue,
+    blueSoft: p.blueSoft,
+    cashTint: p.cashTint,
+    cashSoft: p.cashSoft,
+
+    cardShadow: {
+      shadowColor: '#000000',
+      shadowOpacity: 0.045,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 2,
+    },
+  };
+}
 
 export function useTheme(): AppTheme {
   const scheme = useColorScheme();
-  return scheme === 'dark' ? DarkThemeColors : LightThemeColors;
+  const { palette } = useAppConfig();
+  return buildTheme(scheme === 'dark', palette);
 }

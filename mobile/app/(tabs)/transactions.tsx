@@ -17,14 +17,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  aiOrganiseCategories,
   getSafeToSpend,
   listCategories,
   listTransactions,
   recategoriseTransaction,
 } from '@/src/api/client';
 import type {
-  AiOrganiseResponse,
   CategoryDto,
   EntryType,
   TransactionDto,
@@ -35,7 +33,6 @@ import {
   HairlineSeparator,
   hapticSelection,
   hapticSuccess,
-  LiquidGlassSurface,
   SheetHeader,
 } from '@/src/components/AppleUI';
 import { useAppConfig } from '@/src/context/AppConfigContext';
@@ -57,7 +54,7 @@ const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
   { key: 'EXPENSE', label: 'Expenses' },
   { key: 'INCOME', label: 'Income' },
   { key: 'PENDING', label: 'Pending' },
-  { key: 'RECURRING', label: 'Recurring' },
+  { key: 'RECURRING', label: 'Subscriptions' },
 ];
 
 const SORT_OPTIONS: { value: TransactionSort; label: string }[] = [
@@ -98,8 +95,6 @@ export default function ActivityScreen() {
   // Sheets
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [sortPickerOpen, setSortPickerOpen] = useState(false);
-  const [aiOrganising, setAiOrganising] = useState(false);
-  const [aiSummary, setAiSummary] = useState<AiOrganiseResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -257,63 +252,24 @@ export default function ActivityScreen() {
     }
   }
 
-  async function handleAiOrganise() {
-    setAiOrganising(true);
-    setError(null);
-    try {
-      const res = await aiOrganiseCategories(apiConfig);
-      setAiSummary(res);
-      hapticSuccess();
-      bumpDataVersion();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to organise categories'
-      );
-    } finally {
-      setAiOrganising(false);
-    }
-  }
-
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
       edges={['top']}>
       <View style={styles.topSection}>
-        {/* Title + 1-Tap AI Organise Button */}
+        {/* Clean Header — Categorisation & cleanup happen automatically on CSV import */}
         <View style={styles.titleRow}>
           <Text style={[styles.largeTitle, { color: theme.label }]}>
             Activity
           </Text>
-          <LiquidGlassSurface
-            style={{ borderRadius: 999, overflow: 'hidden' }}
-            fallbackBg={theme.tintSoft}>
-            <Pressable
-              onPress={handleAiOrganise}
-              disabled={aiOrganising}
-              style={({ pressed }) => [
-                styles.aiPill,
-                { opacity: pressed ? 0.75 : 1 },
-              ]}>
-              {aiOrganising ? (
-                <ActivityIndicator size="small" color={theme.tint} />
-              ) : (
-                <>
-                  <SymbolView
-                    name={{
-                      ios: 'sparkles',
-                      android: 'auto_awesome',
-                      web: 'auto_awesome',
-                    }}
-                    tintColor={theme.tint}
-                    size={14}
-                  />
-                  <Text style={[styles.aiPillText, { color: theme.tint }]}>
-                    AI Organise
-                  </Text>
-                </>
-              )}
-            </Pressable>
-          </LiquidGlassSurface>
+          <Text
+            style={[
+              styles.countText,
+              styles.tabular,
+              { color: theme.secondaryLabel },
+            ]}>
+            {totalElements.toLocaleString('en-US').replace(/,/g, ' ')} items
+          </Text>
         </View>
 
         {/* Month-by-Month Cycle Switcher + Total Count */}
@@ -421,15 +377,6 @@ export default function ActivityScreen() {
               </Pressable>
             </View>
           </View>
-
-          <Text
-            style={[
-              styles.countText,
-              styles.tabular,
-              { color: theme.tertiaryLabel },
-            ]}>
-            {totalElements.toLocaleString('en-US').replace(/,/g, ' ')}
-          </Text>
         </View>
 
         {/* Native iOS Search Field */}
@@ -624,7 +571,7 @@ export default function ActivityScreen() {
             const statusText = item.pending
               ? 'Pending'
               : item.recurring
-                ? 'Recurring'
+                ? 'Subscription'
                 : item.categoryLocked
                   ? 'Pinned'
                   : null;
@@ -861,69 +808,6 @@ export default function ActivityScreen() {
               ))}
             </GroupedCard>
           </ScrollView>
-        </SafeAreaView>
-      </Modal>
-
-      {/* AI Organise Summary Sheet */}
-      <Modal
-        visible={aiSummary !== null}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-        onRequestClose={() => setAiSummary(null)}>
-        <SafeAreaView
-          style={[styles.sheetSafe, { backgroundColor: theme.groupedBg }]}
-          edges={['top', 'bottom']}>
-          <SheetHeader
-            title="AI Category Organiser"
-            onCancel={() => setAiSummary(null)}
-            onDone={() => setAiSummary(null)}
-            doneLabel="Done"
-          />
-          {aiSummary && (
-            <ScrollView contentContainerStyle={styles.sheetScroll}>
-              <GroupedCard style={styles.sheetSummary}>
-                <Text style={[styles.sheetTxTitle, { color: theme.label }]}>
-                  Updated {aiSummary.transactionsUpdated} transactions
-                </Text>
-                <Text
-                  style={[
-                    styles.sheetTxOrig,
-                    { color: theme.secondaryLabel },
-                  ]}>
-                  Reviewed {aiSummary.merchantsAnalysed} merchants · Created{' '}
-                  {aiSummary.rulesCreated} reusable rules (
-                  {aiSummary.provider === 'GEMINI_FREE_TIER'
-                    ? aiSummary.modelName
-                    : 'SA merchant rules'}
-                  )
-                </Text>
-              </GroupedCard>
-
-              {aiSummary.changes.length > 0 && (
-                <GroupedCard>
-                  {aiSummary.changes.map((c, idx) => (
-                    <React.Fragment key={`${c.merchant}-${idx}`}>
-                      {idx > 0 && <HairlineSeparator insetLeft={16} />}
-                      <View style={styles.aiChangeRow}>
-                        <Text
-                          style={[styles.rowTitle, { color: theme.label }]}
-                          numberOfLines={1}>
-                          {c.merchant}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.footnote,
-                            { color: theme.secondaryLabel },
-                          ]}>
-                          Moved to {c.categoryName} ({c.matchingTransactions}x)
-                        </Text>
-                      </View>
-                    </React.Fragment>
-                  ))}
-                </GroupedCard>
-              )}
-            </ScrollView>
-          )}
         </SafeAreaView>
       </Modal>
 

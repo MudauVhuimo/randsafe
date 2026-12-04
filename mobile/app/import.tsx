@@ -1,5 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   RefreshControl,
@@ -10,22 +11,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  aiOrganiseCategories,
-  listImports,
-  uploadCapitecCsv,
-} from '@/src/api/client';
-import type {
-  AiOrganiseResponse,
-  ImportSummaryResponse,
-} from '@/src/api/types';
+import { listImports, uploadCapitecCsv } from '@/src/api/client';
+import type { ImportSummaryResponse } from '@/src/api/types';
 import {
   GroupedCard,
   HairlineSeparator,
   hapticSuccess,
   IconBadge,
   PrimaryButton,
-  SectionFooter,
+  RandsafeLogo,
   SectionHeader,
   SheetHeader,
 } from '@/src/components/AppleUI';
@@ -43,9 +37,7 @@ export default function ImportModalScreen() {
   const [lastResult, setLastResult] = useState<ImportSummaryResponse | null>(
     null
   );
-  const [aiResult, setAiResult] = useState<AiOrganiseResponse | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [organising, setOrganising] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +69,6 @@ export default function ImportModalScreen() {
 
   async function handlePickAndUpload() {
     setError(null);
-    setAiResult(null);
     try {
       const pick = await DocumentPicker.getDocumentAsync({
         type: [
@@ -115,23 +106,6 @@ export default function ImportModalScreen() {
     }
   }
 
-  async function handleAiOrganise() {
-    setOrganising(true);
-    setError(null);
-    try {
-      const res = await aiOrganiseCategories(apiConfig);
-      setAiResult(res);
-      hapticSuccess();
-      bumpDataVersion();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to organise categories'
-      );
-    } finally {
-      setOrganising(false);
-    }
-  }
-
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.groupedBg }]}
@@ -154,29 +128,19 @@ export default function ImportModalScreen() {
           />
         }>
         <GroupedCard style={styles.heroCard}>
-          <IconBadge
-            name={{
-              ios: 'doc.badge.arrow.up',
-              android: 'cloud_upload',
-              web: 'cloud_upload',
-            }}
-            color={theme.tint}
-            backgroundColor={theme.tintSoft}
-            size={48}
-            iconSize={22}
-            round
-          />
+          <RandsafeLogo size={46} />
           <Text style={[styles.cardHeading, { color: theme.label }]}>
             Capitec CSV statement
           </Text>
           <Text style={[styles.bodyText, { color: theme.secondaryLabel }]}>
-            Export your Capitec CSV to Files and select it here. Your available
-            balance is calculated immediately, duplicates are skipped, and
-            settled purchases replace pending holds.
+            Export your Capitec CSV to Files and select it here. Randsafe
+            automatically separates your allowance from friend transfers, tags
+            active digital subscriptions, and organises categories in the
+            background.
           </Text>
           <View style={styles.btnWrap}>
             <PrimaryButton
-              label="Choose Capitec CSV"
+              label={uploading ? 'Importing & organising…' : 'Choose Capitec CSV'}
               onPress={handlePickAndUpload}
               loading={uploading}
             />
@@ -206,7 +170,7 @@ export default function ImportModalScreen() {
           </GroupedCard>
         )}
 
-        {/* Instant Available Balance + Import Summary */}
+        {/* Instant Available Balance + Auto-Organised Summary */}
         {lastResult && (
           <>
             <SectionHeader title="Calculated balance" compact />
@@ -237,6 +201,22 @@ export default function ImportModalScreen() {
                 </Text>
               </View>
               <HairlineSeparator insetLeft={16} />
+              <View style={styles.autoCleanBanner}>
+                <SymbolView
+                  name={{
+                    ios: 'checkmark.circle.fill',
+                    android: 'check_circle',
+                    web: 'check_circle',
+                  }}
+                  tintColor={theme.positive}
+                  size={16}
+                />
+                <Text style={[styles.footnote, styles.flexOne, { color: theme.label }]}>
+                  Auto-cleaned: allowance, P2P transfers &amp; active
+                  subscriptions organised automatically.
+                </Text>
+              </View>
+              <HairlineSeparator insetLeft={16} />
               <SummaryRow
                 label="New transactions"
                 value={String(lastResult.importedRows)}
@@ -260,55 +240,6 @@ export default function ImportModalScreen() {
                 value={String(lastResult.skippedZeroAmountRows)}
                 valueColor={theme.secondaryLabel}
               />
-            </GroupedCard>
-
-            <PrimaryButton
-              label="Organise categories with AI"
-              tone="secondary"
-              onPress={handleAiOrganise}
-              loading={organising}
-            />
-            <SectionFooter text="Batches unique merchant names in one free-tier request. Manually edited transactions stay locked." />
-          </>
-        )}
-
-        {aiResult && (
-          <>
-            <SectionHeader title="AI category clean-up" compact />
-            <GroupedCard>
-              <SummaryRow
-                label="Merchants reviewed"
-                value={String(aiResult.merchantsAnalysed)}
-                valueColor={theme.label}
-              />
-              <HairlineSeparator insetLeft={16} />
-              <SummaryRow
-                label="Rules created"
-                value={String(aiResult.rulesCreated)}
-                valueColor={theme.tint}
-              />
-              <HairlineSeparator insetLeft={16} />
-              <SummaryRow
-                label="Transactions updated"
-                value={String(aiResult.transactionsUpdated)}
-                valueColor={theme.blue}
-              />
-              {aiResult.changes.slice(0, 8).map((c, idx) => (
-                <React.Fragment key={`${c.merchant}-${idx}`}>
-                  <HairlineSeparator insetLeft={16} />
-                  <View style={styles.changeRow}>
-                    <Text
-                      style={[styles.rowTitle, { color: theme.label }]}
-                      numberOfLines={1}>
-                      {c.merchant}
-                    </Text>
-                    <Text
-                      style={[styles.footnote, { color: theme.secondaryLabel }]}>
-                      {c.categoryName} · {c.matchingTransactions}x
-                    </Text>
-                  </View>
-                </React.Fragment>
-              ))}
             </GroupedCard>
           </>
         )}
@@ -436,6 +367,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -1,
   },
+  autoCleanBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 10,
+  },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -452,11 +390,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'right',
-  },
-  changeRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 2,
   },
   emptyHistory: {
     padding: 18,

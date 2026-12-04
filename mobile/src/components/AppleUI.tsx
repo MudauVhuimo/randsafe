@@ -19,6 +19,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
 import { useTheme } from '@/src/theme/useTheme';
 
@@ -46,8 +47,8 @@ const SUPPORTS_LIQUID_GLASS =
   isLiquidGlassAvailable();
 
 /**
- * Native Apple iOS 26 Liquid Glass surface for floating navigation & control pills,
- * with clean fallback for older iOS, Android, and Web.
+ * Native Apple iOS 26 Liquid Glass surface for floating navigation & control pills.
+ * Always filled with crisp clean white glass in Light mode (and frosted translucent white in Dark).
  */
 export function LiquidGlassSurface({
   children,
@@ -63,13 +64,14 @@ export function LiquidGlassSurface({
   fallbackBg?: string;
 }) {
   const theme = useTheme();
+  const resolvedTint = tintColor ?? theme.glassTint;
 
   if (SUPPORTS_LIQUID_GLASS) {
     return (
       <GlassView
         glassEffectStyle="regular"
         isInteractive={interactive}
-        tintColor={tintColor}
+        tintColor={resolvedTint}
         style={style}>
         {children}
       </GlassView>
@@ -79,7 +81,11 @@ export function LiquidGlassSurface({
   return (
     <View
       style={[
-        { backgroundColor: fallbackBg ?? theme.surface },
+        {
+          backgroundColor: fallbackBg ?? theme.glassFallbackBg,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.glassBorder,
+        },
         theme.cardShadow,
         style,
       ]}>
@@ -89,45 +95,82 @@ export function LiquidGlassSurface({
 }
 
 /**
- * Bespoke Randsafe geometric emblem: Reserve Pine outer vault shield with Champagne Gold seal.
+ * Custom Randsafe "Vault Arc" vector emblem (Concept B):
+ * A precision circular vault ring opening at the bottom-right for the geometric R leg.
  */
-export function RandsafeMark({ size = 28 }: { size?: number }) {
+export function RandsafeLogo({
+  size = 30,
+  variant = 'badge',
+}: {
+  size?: number;
+  variant?: 'badge' | 'mark';
+}) {
   const theme = useTheme();
-  const radius = Math.round(size * 0.28);
+
+  if (variant === 'mark') {
+    const primaryStroke = theme.palette === 'mono' ? theme.label : theme.tint;
+    return (
+      <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+        <Path
+          d="M35.4 53.7C23.5 55.6 12.2 47.4 10.3 35.4C8.4 23.5 16.6 12.2 28.6 10.3C40.5 8.4 51.8 16.6 53.7 28.6C54.1 31.1 54.1 33.6 53.6 36"
+          stroke={primaryStroke}
+          strokeWidth={5.2}
+          strokeLinecap="round"
+        />
+        <Path
+          d="M25.5 41V21.5H34C38.2 21.5 41 24.1 41 27.9C41 31.7 38.2 34.3 34 34.3H25.5"
+          stroke={primaryStroke}
+          strokeWidth={4.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Path
+          d="M34.5 34.8L48.5 48.8"
+          stroke={theme.accentSoft}
+          strokeWidth={5.2}
+          strokeLinecap="round"
+        />
+      </Svg>
+    );
+  }
+
+  const radius = Math.round(size * 0.27);
+  const svgSize = Math.round(size * 0.78);
+
   return (
     <View
       style={[
-        styles.brandMark,
+        styles.brandBadge,
         {
           width: size,
           height: size,
           borderRadius: radius,
-          backgroundColor: theme.vaultBg,
-          borderColor: theme.vaultBorder,
+          backgroundColor: theme.logoBg,
         },
+        theme.cardShadow,
       ]}>
-      <View
-        style={[
-          styles.brandMarkInner,
-          {
-            width: Math.round(size * 0.48),
-            height: Math.round(size * 0.48),
-            borderRadius: Math.round(size * 0.14),
-            borderColor: theme.vaultGold,
-          },
-        ]}>
-        <View
-          style={[
-            styles.brandMarkCore,
-            {
-              width: Math.round(size * 0.16),
-              height: Math.round(size * 0.16),
-              borderRadius: Math.round(size * 0.08),
-              backgroundColor: theme.vaultGold,
-            },
-          ]}
+      <Svg width={svgSize} height={svgSize} viewBox="0 0 64 64" fill="none">
+        <Path
+          d="M35.4 53.7C23.5 55.6 12.2 47.4 10.3 35.4C8.4 23.5 16.6 12.2 28.6 10.3C40.5 8.4 51.8 16.6 53.7 28.6C54.1 31.1 54.1 33.6 53.6 36"
+          stroke="#FFFFFF"
+          strokeWidth={4.8}
+          strokeLinecap="round"
         />
-      </View>
+        <Path
+          d="M25.5 41V21.5H34C38.2 21.5 41 24.1 41 27.9C41 31.7 38.2 34.3 34 34.3H25.5"
+          stroke="#FFFFFF"
+          strokeWidth={4.6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Path
+          d="M34.5 34.8L48.5 48.8"
+          stroke="#FFFFFF"
+          strokeOpacity={0.72}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+      </Svg>
     </View>
   );
 }
@@ -165,7 +208,11 @@ export function AnimatedProgressBar({
   }));
 
   return (
-    <View style={[styles.barWrap, { height: markerPercent != null ? height + 8 : height }]}>
+    <View
+      style={[
+        styles.barWrap,
+        { height: markerPercent != null ? height + 8 : height },
+      ]}>
       <View style={[styles.barTrack, { height, backgroundColor: trackColor }]}>
         <Animated.View
           style={[styles.barFill, { backgroundColor: color }, fillStyle]}
@@ -314,7 +361,7 @@ export function SegmentedControl<T extends string>({
             style={[
               styles.segmentThumb,
               selected && {
-                backgroundColor: theme.isDark ? '#3B423E' : '#FFFFFF',
+                backgroundColor: theme.isDark ? '#48484A' : '#FFFFFF',
                 shadowColor: '#000000',
                 shadowOpacity: theme.isDark ? 0 : 0.08,
                 shadowRadius: 3,
@@ -447,17 +494,10 @@ export function SheetHeader({
 }
 
 const styles = StyleSheet.create({
-  brandMark: {
-    borderWidth: 1,
+  brandBadge: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brandMarkInner: {
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandMarkCore: {},
   barWrap: {
     position: 'relative',
     justifyContent: 'center',

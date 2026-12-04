@@ -189,6 +189,7 @@ export interface DepositItem {
 
 export interface SubscriptionScheduleItem {
   merchant: string;
+  searchKeyword?: string;
   expectedAmountCents: number;
   typicalDayOfMonth: number;
   dueDateInCycle: string;

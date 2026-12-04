@@ -3,11 +3,10 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
 import 'react-native-reanimated';
 
 import { AppConfigProvider } from '@/src/context/AppConfigContext';
-import { DarkThemeColors, LightThemeColors } from '@/src/theme/useTheme';
+import { useTheme } from '@/src/theme/useTheme';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -36,40 +35,40 @@ export default function RootLayout() {
     return null;
   }
 
-  return <RootLayoutNav />;
+  return (
+    <AppConfigProvider>
+      <RootLayoutNav />
+    </AppConfigProvider>
+  );
 }
 
 function RootLayoutNav() {
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const palette = isDark ? DarkThemeColors : LightThemeColors;
+  const theme = useTheme();
 
   const navTheme = {
-    ...(isDark ? DarkTheme : DefaultTheme),
+    ...(theme.isDark ? DarkTheme : DefaultTheme),
     colors: {
-      ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
-      primary: palette.tint,
-      background: palette.groupedBg,
-      card: palette.surface,
-      text: palette.label,
-      border: palette.separator,
-      notification: palette.tint,
+      ...(theme.isDark ? DarkTheme.colors : DefaultTheme.colors),
+      primary: theme.tint,
+      background: theme.groupedBg,
+      card: theme.surface,
+      text: theme.label,
+      border: theme.separator,
+      notification: theme.tint,
     },
   };
 
   return (
-    <AppConfigProvider>
-      <ThemeProvider value={navTheme}>
-        <StatusBar style="auto" />
-        <Stack>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="import"
-            options={{ presentation: 'modal', headerShown: false }}
-          />
-          <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-        </Stack>
-      </ThemeProvider>
-    </AppConfigProvider>
+    <ThemeProvider value={navTheme}>
+      <StatusBar style="auto" />
+      <Stack>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="import"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+      </Stack>
+    </ThemeProvider>
   );
 }

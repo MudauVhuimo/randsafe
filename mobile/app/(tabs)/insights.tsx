@@ -457,7 +457,7 @@ export default function InsightsScreen() {
                       )}
                     />
                     <InspectorChip
-                      color={theme.tint}
+                      color={theme.positive}
                       label="Saved"
                       value={formatZar(focusedTrend.savedCents, {
                         wholeRands: true,
@@ -527,7 +527,7 @@ export default function InsightsScreen() {
                           />
                           <AnimatedTrendBar
                             height={Math.max(3, savH)}
-                            color={theme.tint}
+                            color={theme.positive}
                           />
                         </View>
                         <Text
@@ -736,16 +736,16 @@ export default function InsightsScreen() {
               <HairlineSeparator insetLeft={60} />
               <LeakRow
                 icon={{ ios: 'repeat', android: 'repeat', web: 'repeat' }}
-                iconColor={theme.blue}
-                iconBg={theme.blueSoft}
-                title="Recurring charges"
-                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/mo · Netflix, YouTube, Uber One...`}
+                iconColor={theme.tint}
+                iconBg={theme.tintSoft}
+                title="Digital subscriptions"
+                subtitle={`${formatZar(data.moneyLeaks.recurringMonthlyCents, { wholeRands: true })}/mo · Netflix, YouTube, Gemini, Uber One`}
                 value={`${formatZar(data.moneyLeaks.recurringAnnualizedCents, { wholeRands: true })}/yr`}
                 onPress={() => {
                   hapticSelection();
                   setDrilldown({
-                    title: 'Recurring charges',
-                    subtitle: 'Subscriptions & detected monthly charges',
+                    title: 'Digital subscriptions',
+                    subtitle: 'Confirmed digital & streaming subscriptions',
                     params: { recurringOnly: true, sort: 'date_desc' },
                   });
                 }}
