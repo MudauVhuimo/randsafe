@@ -65,6 +65,8 @@ class TransactionControllerTest {
                         eq("checkers"),
                         eq(null),
                         eq(null),
+                        eq(null),
+                        eq("date_desc"),
                         eq(0),
                         eq(20)))
                 .thenReturn(new PagedResponse<>(List.of(sampleTx(txId)), 0, 20, 1, 1));

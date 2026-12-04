@@ -3,7 +3,6 @@ package com.randsafe.service;
 import com.randsafe.domain.BankTransaction;
 import com.randsafe.domain.Category;
 import com.randsafe.domain.CategoryRule;
-import com.randsafe.domain.EntryType;
 import com.randsafe.domain.ImportBatch;
 import com.randsafe.parser.BankStatementParser;
 import com.randsafe.parser.ParsedRow;
@@ -11,7 +10,9 @@ import com.randsafe.parser.ParsedStatement;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CategoryRepository;
 import com.randsafe.repository.CategoryRuleRepository;
+import com.randsafe.repository.CoachInsightCacheRepository;
 import com.randsafe.repository.ImportBatchRepository;
+import com.randsafe.service.BalanceCalculator.BalanceSnapshot;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
@@ -36,6 +37,9 @@ public class CsvImportService {
             int duplicateRows,
             int reconciledPendingRows,
             int skippedZeroAmountRows,
+            long settledBalanceCents,
+            long pendingHoldsCents,
+            long availableBalanceCents,
             Instant importedAt) {}
 
     private final Map<String, BankStatementParser> parsersByBank;
@@ -43,8 +47,10 @@ public class CsvImportService {
     private final BankTransactionRepository transactionRepository;
     private final CategoryRepository categoryRepository;
     private final CategoryRuleRepository ruleRepository;
-    private final RuleMatcher ruleMatcher;
-    private final BankCategoryMapper bankCategoryMapper;
+    private final CoachInsightCacheRepository coachCacheRepository;
+    private final CategorisationService categorisationService;
+    private final BalanceCalculator balanceCalculator;
+    private final RecurringDetector recurringDetector;
 
     public CsvImportService(
             List<BankStatementParser> parsers,
@@ -52,16 +58,20 @@ public class CsvImportService {
             BankTransactionRepository transactionRepository,
             CategoryRepository categoryRepository,
             CategoryRuleRepository ruleRepository,
-            RuleMatcher ruleMatcher,
-            BankCategoryMapper bankCategoryMapper) {
+            CoachInsightCacheRepository coachCacheRepository,
+            CategorisationService categorisationService,
+            BalanceCalculator balanceCalculator,
+            RecurringDetector recurringDetector) {
         this.parsersByBank = parsers.stream()
                 .collect(Collectors.toMap(p -> p.bankCode().toUpperCase(Locale.ROOT), Function.identity()));
         this.importBatchRepository = importBatchRepository;
         this.transactionRepository = transactionRepository;
         this.categoryRepository = categoryRepository;
         this.ruleRepository = ruleRepository;
-        this.ruleMatcher = ruleMatcher;
-        this.bankCategoryMapper = bankCategoryMapper;
+        this.coachCacheRepository = coachCacheRepository;
+        this.categorisationService = categorisationService;
+        this.balanceCalculator = balanceCalculator;
+        this.recurringDetector = recurringDetector;
     }
 
     @Transactional
@@ -118,7 +128,14 @@ public class CsvImportService {
                 }
             }
 
-            Category resolvedCategory = resolveCategory(row, activeRules, categoriesBySlug);
+            Category resolvedCategory = categorisationService.resolve(
+                    row.entryType(),
+                    row.description(),
+                    row.originalDescription(),
+                    row.bankCategory(),
+                    row.bankParentCategory(),
+                    activeRules,
+                    categoriesBySlug);
             BankTransaction entity = new BankTransaction(
                     UUID.randomUUID(),
                     batch,
@@ -144,6 +161,14 @@ public class CsvImportService {
 
         batch.updateCounts(imported, duplicates, reconciled, statement.skippedZeroAmountRows());
         importBatchRepository.save(batch);
+        transactionRepository.flush();
+
+        if (imported > 0 || reconciled > 0) {
+            recurringDetector.detectAndFlagRecurring();
+            coachCacheRepository.deleteAll();
+        }
+
+        BalanceSnapshot balance = balanceCalculator.compute(transactionRepository);
 
         return new ImportSummaryResponse(
                 batch.getId(),
@@ -154,11 +179,15 @@ public class CsvImportService {
                 duplicates,
                 reconciled,
                 statement.skippedZeroAmountRows(),
+                balance.settledBalanceCents(),
+                balance.pendingHoldsCents(),
+                balance.availableBalanceCents(),
                 now);
     }
 
     @Transactional(readOnly = true)
     public List<ImportSummaryResponse> listImportBatches() {
+        BalanceSnapshot balance = balanceCalculator.compute(transactionRepository);
         return importBatchRepository.findAllByOrderByImportedAtDesc().stream()
                 .map(b -> new ImportSummaryResponse(
                         b.getId(),
@@ -169,6 +198,9 @@ public class CsvImportService {
                         b.getDuplicateRows(),
                         b.getReconciledPendingRows(),
                         b.getSkippedRows(),
+                        balance.settledBalanceCents(),
+                        balance.pendingHoldsCents(),
+                        balance.availableBalanceCents(),
                         b.getImportedAt()))
                 .toList();
     }
@@ -185,26 +217,6 @@ public class CsvImportService {
         return candidates.stream()
                 .filter(c -> normalizePendingMerchant(c.getDescription()).equals(settledNorm))
                 .findFirst();
-    }
-
-    private Category resolveCategory(
-            ParsedRow row, List<CategoryRule> activeRules, Map<String, Category> categoriesBySlug) {
-        // Non-expense structural types (fees, internal transfers, income, refunds) map directly
-        if (row.entryType() != EntryType.EXPENSE) {
-            String slug = bankCategoryMapper.resolveFallbackSlug(
-                    row.entryType(), row.bankCategory(), row.bankParentCategory());
-            return categoriesBySlug.getOrDefault(slug, categoriesBySlug.get("other"));
-        }
-
-        for (CategoryRule rule : activeRules) {
-            if (ruleMatcher.matches(rule, row.description(), row.originalDescription())) {
-                return rule.getCategory();
-            }
-        }
-
-        String fallbackSlug = bankCategoryMapper.resolveFallbackSlug(
-                row.entryType(), row.bankCategory(), row.bankParentCategory());
-        return categoriesBySlug.getOrDefault(fallbackSlug, categoriesBySlug.get("other"));
     }
 
     public static String normalizePendingMerchant(String description) {

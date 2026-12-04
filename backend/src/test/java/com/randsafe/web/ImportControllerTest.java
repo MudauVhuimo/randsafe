@@ -35,7 +35,7 @@ class ImportControllerTest {
         UUID batchId = UUID.randomUUID();
         when(csvImportService.importCsv(eq("CAPITEC"), eq("nov.csv"), any()))
                 .thenReturn(new ImportSummaryResponse(
-                        batchId, "CAPITEC", "nov.csv", 11, 10, 0, 0, 1, Instant.now()));
+                        batchId, "CAPITEC", "nov.csv", 11, 10, 0, 0, 1, 248_400L, 6_990L, 241_410L, Instant.now()));
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", "nov.csv", "text/csv", "Nr,Account\n1,123\n".getBytes(StandardCharsets.UTF_8));
@@ -44,6 +44,7 @@ class ImportControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.bankCode").value("CAPITEC"))
                 .andExpect(jsonPath("$.importedRows").value(10))
+                .andExpect(jsonPath("$.availableBalanceCents").value(241410))
                 .andExpect(jsonPath("$.skippedZeroAmountRows").value(1));
     }
 
@@ -52,13 +53,14 @@ class ImportControllerTest {
         UUID batchId = UUID.randomUUID();
         when(csvImportService.importCsv(eq("CAPITEC"), eq("capitec_12m.csv"), any()))
                 .thenReturn(new ImportSummaryResponse(
-                        batchId, "CAPITEC", "capitec_12m.csv", 120, 118, 2, 0, 0, Instant.now()));
+                        batchId, "CAPITEC", "capitec_12m.csv", 120, 118, 2, 0, 0, 150_000L, 0L, 150_000L, Instant.now()));
 
         mockMvc.perform(post("/api/v1/imports/csv/raw")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bank\":\"CAPITEC\",\"filename\":\"capitec_12m.csv\",\"csvContent\":\"Nr,Account\\n1,123\\n\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.filename").value("capitec_12m.csv"))
+                .andExpect(jsonPath("$.availableBalanceCents").value(150000))
                 .andExpect(jsonPath("$.importedRows").value(118));
     }
 

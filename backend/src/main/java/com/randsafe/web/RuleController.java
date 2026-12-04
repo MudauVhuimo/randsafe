@@ -1,6 +1,8 @@
 package com.randsafe.web;
 
+import com.randsafe.service.AiCategorisationService;
 import com.randsafe.service.CategorisationService;
+import com.randsafe.web.dto.AiOrganiseResponse;
 import com.randsafe.web.dto.CategoryRuleDto;
 import com.randsafe.web.dto.ReapplyRulesResponse;
 import com.randsafe.web.dto.UpsertRuleRequest;
@@ -22,9 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class RuleController {
 
     private final CategorisationService categorisation;
+    private final AiCategorisationService aiCategorisation;
 
-    public RuleController(CategorisationService categorisation) {
+    public RuleController(
+            CategorisationService categorisation,
+            AiCategorisationService aiCategorisation) {
         this.categorisation = categorisation;
+        this.aiCategorisation = aiCategorisation;
     }
 
     @GetMapping
@@ -52,5 +58,10 @@ public class RuleController {
     @PostMapping("/reapply")
     public ReapplyRulesResponse reapplyAll() {
         return categorisation.reapplyRulesToUnlockedTransactions();
+    }
+
+    @PostMapping("/ai-organise")
+    public AiOrganiseResponse aiOrganise() {
+        return aiCategorisation.organiseUncategorised();
     }
 }

@@ -4,28 +4,38 @@ import com.randsafe.domain.BankTransaction;
 import com.randsafe.domain.BudgetEnvelope;
 import com.randsafe.domain.BudgetSettings;
 import com.randsafe.domain.Category;
-import com.randsafe.domain.EntryType;
 import com.randsafe.domain.SpendingGroup;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.BudgetEnvelopeRepository;
 import com.randsafe.repository.BudgetSettingsRepository;
 import com.randsafe.repository.CategoryRepository;
+import com.randsafe.repository.CoachInsightCacheRepository;
+import com.randsafe.service.BalanceCalculator.BalanceSnapshot;
 import com.randsafe.service.PaydayCycleCalculator.PaydayCycle;
 import com.randsafe.web.dto.BudgetEnvelopeDto;
 import com.randsafe.web.dto.BudgetSettingsDto;
 import com.randsafe.web.dto.CategoryDto;
 import com.randsafe.web.dto.SafeToSpendResponse;
+import com.randsafe.web.dto.SafeToSpendResponse.DepositItem;
 import com.randsafe.web.dto.SafeToSpendResponse.EnvelopeProgress;
 import com.randsafe.web.dto.SafeToSpendResponse.PaydayActionPlan;
+import com.randsafe.web.dto.SafeToSpendResponse.SubscriptionScheduleItem;
 import com.randsafe.web.dto.UpdateBudgetSettingsRequest;
 import com.randsafe.web.dto.UpsertEnvelopeRequest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,19 +48,25 @@ public class BudgetService {
     private final BudgetEnvelopeRepository envelopeRepo;
     private final CategoryRepository categoryRepo;
     private final BankTransactionRepository txRepo;
+    private final CoachInsightCacheRepository coachCacheRepo;
     private final PaydayCycleCalculator cycleCalculator;
+    private final BalanceCalculator balanceCalculator;
 
     public BudgetService(
             BudgetSettingsRepository settingsRepo,
             BudgetEnvelopeRepository envelopeRepo,
             CategoryRepository categoryRepo,
             BankTransactionRepository txRepo,
-            PaydayCycleCalculator cycleCalculator) {
+            CoachInsightCacheRepository coachCacheRepo,
+            PaydayCycleCalculator cycleCalculator,
+            BalanceCalculator balanceCalculator) {
         this.settingsRepo = settingsRepo;
         this.envelopeRepo = envelopeRepo;
         this.categoryRepo = categoryRepo;
         this.txRepo = txRepo;
+        this.coachCacheRepo = coachCacheRepo;
         this.cycleCalculator = cycleCalculator;
+        this.balanceCalculator = balanceCalculator;
     }
 
     @Transactional(readOnly = true)
@@ -72,6 +88,7 @@ public class BudgetService {
                 req.adjustWeekendToPreviousFriday(),
                 req.savingsIntensity(),
                 req.includePendingInSafeToSpend());
+        coachCacheRepo.deleteAll();
         return BudgetSettingsDto.from(settingsRepo.save(settings));
     }
 
@@ -118,6 +135,7 @@ public class BudgetService {
         List<BankTransaction> cycleTxs = fetchTransactionsForCycle(cycle);
 
         long incomeCents = 0L;
+        long excludedDepositsCents = 0L;
         long essentialSpentCents = 0L;
         long wantsSpentCents = 0L;
         long feesSpentCents = 0L;
@@ -125,6 +143,7 @@ public class BudgetService {
         long outboundSavingsCents = 0L;
         long inboundSavingsCents = 0L;
         Map<Long, Long> spentByCategoryId = new HashMap<>();
+        List<DepositItem> cycleDeposits = new ArrayList<>();
 
         for (BankTransaction tx : cycleTxs) {
             SpendingGroup group = tx.getCategory().getSpendingGroup();
@@ -139,8 +158,31 @@ public class BudgetService {
                 continue;
             }
 
-            if (tx.getEntryType() == EntryType.INCOME && amt > 0) {
+            if (group == SpendingGroup.PASS_THROUGH) {
+                if (amt > 0) {
+                    excludedDepositsCents += amt;
+                    cycleDeposits.add(new DepositItem(
+                            tx.getId(),
+                            tx.getTransactionAt(),
+                            tx.getDescription(),
+                            tx.getOriginalDescription(),
+                            amt,
+                            false,
+                            CategoryDto.from(tx.getCategory())));
+                }
+                continue;
+            }
+
+            if (group == SpendingGroup.INCOME && amt > 0) {
                 incomeCents += amt;
+                cycleDeposits.add(new DepositItem(
+                        tx.getId(),
+                        tx.getTransactionAt(),
+                        tx.getDescription(),
+                        tx.getOriginalDescription(),
+                        amt,
+                        true,
+                        CategoryDto.from(tx.getCategory())));
                 continue;
             }
 
@@ -183,15 +225,24 @@ public class BudgetService {
                 ? Math.max(0L, remainingBudgetCents / daysRemaining)
                 : Math.max(0L, remainingBudgetCents);
 
-        PaydayActionPlan paydayPlan = buildPaydayPlan(cycle, settings, incomeCents, autoSaveTargetCents);
+        List<SubscriptionScheduleItem> upcomingSubscriptions =
+                buildSubscriptionSchedule(cycle, settings, cycleTxs, today);
+        long remainingSubscriptionsDueCents = upcomingSubscriptions.stream()
+                .filter(s -> !s.paidThisCycle())
+                .mapToLong(SubscriptionScheduleItem::expectedAmountCents)
+                .sum();
+        long scheduledMonthlySubsCents = upcomingSubscriptions.stream()
+                .mapToLong(SubscriptionScheduleItem::expectedAmountCents)
+                .sum();
+
+        PaydayActionPlan paydayPlan = buildPaydayPlan(
+                cycle, settings, incomeCents, autoSaveTargetCents, scheduledMonthlySubsCents);
 
         List<EnvelopeProgress> envelopes = envelopeRepo.findByCycleKeyOrderByIdAsc(cycle.cycleKey()).stream()
                 .map(env -> toEnvelopeProgress(env, spentByCategoryId.getOrDefault(env.getCategory().getId(), 0L)))
                 .toList();
 
-        long currentBalanceCents = txRepo.findFirstByBalanceAfterCentsIsNotNullOrderByTransactionAtDesc()
-                .map(BankTransaction::getBalanceAfterCents)
-                .orElse(0L);
+        BalanceSnapshot balance = balanceCalculator.compute(txRepo);
 
         return new SafeToSpendResponse(
                 cycle.cycleKey(),
@@ -201,8 +252,10 @@ public class BudgetService {
                 cycle.totalDays(),
                 cycle.daysElapsed(today),
                 daysRemaining,
-                currentBalanceCents,
+                balance.settledBalanceCents(),
+                balance.availableBalanceCents(),
                 incomeCents,
+                excludedDepositsCents,
                 rollingEssentialBaselineCents,
                 saveableSurplusCents,
                 settings.getSavingsIntensity(),
@@ -216,8 +269,11 @@ public class BudgetService {
                 pendingSpentCents,
                 remainingBudgetCents,
                 safeToSpendPerDayCents,
+                remainingSubscriptionsDueCents,
                 paydayPlan,
-                envelopes);
+                envelopes,
+                cycleDeposits,
+                upcomingSubscriptions);
     }
 
     public PaydayCycle resolveCycle(String optionalCycleKey, LocalDate today, BudgetSettings settings) {
@@ -267,8 +323,12 @@ public class BudgetService {
     }
 
     private PaydayActionPlan buildPaydayPlan(
-            PaydayCycle currentCycle, BudgetSettings settings, long incomeCents, long autoSaveTargetCents) {
-        long recurringCents = estimateMonthlyRecurringCents(currentCycle, settings);
+            PaydayCycle currentCycle,
+            BudgetSettings settings,
+            long incomeCents,
+            long autoSaveTargetCents,
+            long scheduledSubsCents) {
+        long recurringCents = Math.max(scheduledSubsCents, estimateMonthlyRecurringCents(currentCycle, settings));
         long availableAfterSave = Math.max(0L, incomeCents - autoSaveTargetCents);
         long keepOnCardCents = Math.min(availableAfterSave, recurringCents + DEFAULT_CARD_BUFFER_CENTS);
         long withdrawAsCashCents = Math.max(0L, availableAfterSave - keepOnCardCents);
@@ -284,6 +344,86 @@ public class BudgetService {
                 recurringCents,
                 DEFAULT_CARD_BUFFER_CENTS,
                 summary);
+    }
+
+    private List<SubscriptionScheduleItem> buildSubscriptionSchedule(
+            PaydayCycle currentCycle,
+            BudgetSettings settings,
+            List<BankTransaction> currentCycleTxs,
+            LocalDate today) {
+        Set<String> paidMerchants = new HashSet<>();
+        for (BankTransaction tx : currentCycleTxs) {
+            if (isSubscriptionOrRecurring(tx)) {
+                paidMerchants.add(AiCategorisationService.sanitizeMerchant(tx.getDescription())
+                        .toUpperCase(Locale.ROOT));
+            }
+        }
+
+        // Look across current + up to 5 prior cycles to discover every recurring subscription & its usual billing day
+        YearMonth ym = YearMonth.parse(currentCycle.cycleKey());
+        Map<String, BankTransaction> latestByMerchant = new LinkedHashMap<>();
+
+        for (int i = 0; i < 6; i++) {
+            PaydayCycle c = cycleCalculator.cycleForMonth(ym.minusMonths(i), settings);
+            List<BankTransaction> txs = (i == 0) ? currentCycleTxs : fetchTransactionsForCycle(c);
+            for (BankTransaction tx : txs) {
+                if (!isSubscriptionOrRecurring(tx)) {
+                    continue;
+                }
+                String clean = AiCategorisationService.sanitizeMerchant(tx.getDescription());
+                if (clean.length() < 2) {
+                    continue;
+                }
+                String key = clean.toUpperCase(Locale.ROOT);
+                latestByMerchant.putIfAbsent(key, tx);
+            }
+        }
+
+        List<SubscriptionScheduleItem> schedule = new ArrayList<>();
+        for (Map.Entry<String, BankTransaction> entry : latestByMerchant.entrySet()) {
+            String key = entry.getKey();
+            BankTransaction latest = entry.getValue();
+            String displayName = AiCategorisationService.sanitizeMerchant(latest.getDescription());
+            int typicalDay = latest.getTransactionAt().getDayOfMonth();
+            LocalDate dueInCycle = mapDayIntoCycle(currentCycle, typicalDay);
+            long daysAfterPayday = Math.max(0L, ChronoUnit.DAYS.between(currentCycle.startDate(), dueInCycle));
+            long daysUntilDue = ChronoUnit.DAYS.between(today, dueInCycle);
+            boolean paid = paidMerchants.contains(key);
+
+            schedule.add(new SubscriptionScheduleItem(
+                    displayName,
+                    Math.abs(latest.getAmountCents()),
+                    typicalDay,
+                    dueInCycle,
+                    daysAfterPayday,
+                    daysUntilDue,
+                    paid));
+        }
+
+        schedule.sort(Comparator.comparingLong(SubscriptionScheduleItem::daysAfterPayday)
+                .thenComparing(SubscriptionScheduleItem::merchant));
+        return schedule;
+    }
+
+    private boolean isSubscriptionOrRecurring(BankTransaction tx) {
+        return tx.getAmountCents() < 0
+                && (tx.isRecurring() || "subscriptions".equals(tx.getCategory().getSlug()));
+    }
+
+    private LocalDate mapDayIntoCycle(PaydayCycle cycle, int dayOfMonth) {
+        YearMonth startYm = YearMonth.from(cycle.startDate());
+        LocalDate candidateInStartMonth = startYm.atDay(Math.min(dayOfMonth, startYm.lengthOfMonth()));
+        if (!candidateInStartMonth.isBefore(cycle.startDate())
+                && !candidateInStartMonth.isAfter(cycle.endDateInclusive())) {
+            return candidateInStartMonth;
+        }
+        YearMonth endYm = YearMonth.from(cycle.endDateInclusive());
+        LocalDate candidateInEndMonth = endYm.atDay(Math.min(dayOfMonth, endYm.lengthOfMonth()));
+        if (!candidateInEndMonth.isBefore(cycle.startDate())
+                && !candidateInEndMonth.isAfter(cycle.endDateInclusive())) {
+            return candidateInEndMonth;
+        }
+        return cycle.startDate();
     }
 
     private long estimateMonthlyRecurringCents(PaydayCycle currentCycle, BudgetSettings settings) {

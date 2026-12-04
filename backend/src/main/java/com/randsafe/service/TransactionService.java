@@ -7,6 +7,7 @@ import com.randsafe.domain.RuleMatchField;
 import com.randsafe.domain.RuleMatchType;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CategoryRepository;
+import com.randsafe.repository.CoachInsightCacheRepository;
 import com.randsafe.web.dto.PagedResponse;
 import com.randsafe.web.dto.RecategoriseRequest;
 import com.randsafe.web.dto.TransactionDto;
@@ -34,14 +35,17 @@ public class TransactionService {
     private final BankTransactionRepository txRepo;
     private final CategoryRepository categoryRepo;
     private final CategorisationService categorisationService;
+    private final CoachInsightCacheRepository coachCache;
 
     public TransactionService(
             BankTransactionRepository txRepo,
             CategoryRepository categoryRepo,
-            CategorisationService categorisationService) {
+            CategorisationService categorisationService,
+            CoachInsightCacheRepository coachCache) {
         this.txRepo = txRepo;
         this.categoryRepo = categoryRepo;
         this.categorisationService = categorisationService;
+        this.coachCache = coachCache;
     }
 
     @Transactional(readOnly = true)
@@ -53,6 +57,8 @@ public class TransactionService {
             String search,
             Boolean pendingOnly,
             Boolean recurringOnly,
+            Long maxAbsAmountCents,
+            String sortBy,
             int page,
             int size) {
         int clampedPage = Math.max(0, page);
@@ -78,6 +84,10 @@ public class TransactionService {
             if (Boolean.TRUE.equals(recurringOnly)) {
                 conditions.add(cb.isTrue(root.get("recurring")));
             }
+            if (maxAbsAmountCents != null && maxAbsAmountCents > 0) {
+                conditions.add(cb.lessThan(root.get("amountCents"), 0L));
+                conditions.add(cb.greaterThan(root.get("amountCents"), -maxAbsAmountCents));
+            }
             if (search != null && !search.isBlank()) {
                 String term = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
                 conditions.add(cb.or(
@@ -87,8 +97,21 @@ public class TransactionService {
             return cb.and(conditions.toArray(Predicate[]::new));
         };
 
-        PageRequest pageable = PageRequest.of(clampedPage, clampedSize, Sort.by(Sort.Direction.DESC, "transactionAt"));
+        Sort sort = resolveSort(sortBy);
+        PageRequest pageable = PageRequest.of(clampedPage, clampedSize, sort);
         return PagedResponse.from(txRepo.findAll(filter, pageable).map(TransactionDto::from));
+    }
+
+    private Sort resolveSort(String sortBy) {
+        if (sortBy == null) {
+            return Sort.by(Sort.Direction.DESC, "transactionAt");
+        }
+        return switch (sortBy.trim().toLowerCase(Locale.ROOT)) {
+            case "date_asc" -> Sort.by(Sort.Direction.ASC, "transactionAt");
+            case "amount_asc" -> Sort.by(Sort.Direction.ASC, "amountCents");
+            case "amount_desc" -> Sort.by(Sort.Direction.DESC, "amountCents");
+            default -> Sort.by(Sort.Direction.DESC, "transactionAt");
+        };
     }
 
     @Transactional
@@ -99,7 +122,11 @@ public class TransactionService {
                 .orElseThrow(() -> new NoSuchElementException("Category not found: " + req.categoryId()));
 
         tx.setCategory(target, true);
+        if ("subscriptions".equals(target.getSlug())) {
+            tx.markRecurring(true);
+        }
         txRepo.save(tx);
+        coachCache.deleteAll();
 
         if (req.createRule()) {
             String pattern = (req.rulePattern() != null && !req.rulePattern().isBlank())

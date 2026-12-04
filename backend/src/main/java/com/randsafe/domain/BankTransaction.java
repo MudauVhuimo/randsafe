@@ -140,6 +140,10 @@ public class BankTransaction {
         this.categoryLocked = locked;
     }
 
+    public void markRecurring(boolean recurring) {
+        this.recurring = recurring;
+    }
+
     public void reconcileSettled(
             ImportBatch latestBatch,
             LocalDate settledPostingDate,

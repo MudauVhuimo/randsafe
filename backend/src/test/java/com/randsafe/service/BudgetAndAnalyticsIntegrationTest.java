@@ -8,8 +8,10 @@ import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.BudgetEnvelopeRepository;
 import com.randsafe.repository.CategoryRepository;
 import com.randsafe.repository.CoachInsightCacheRepository;
+import com.randsafe.web.dto.AiOrganiseResponse;
 import com.randsafe.web.dto.AnalyticsSummaryResponse;
 import com.randsafe.web.dto.CoachInsightResponse;
+import com.randsafe.web.dto.RecategoriseRequest;
 import com.randsafe.web.dto.SafeToSpendResponse;
 import com.randsafe.web.dto.UpdateBudgetSettingsRequest;
 import com.randsafe.web.dto.UpsertEnvelopeRequest;
@@ -35,6 +37,12 @@ class BudgetAndAnalyticsIntegrationTest {
 
     @Autowired
     private CoachService coachService;
+
+    @Autowired
+    private TransactionService transactionService;
+
+    @Autowired
+    private AiCategorisationService aiCategorisationService;
 
     @Autowired
     private BankTransactionRepository transactionRepository;
@@ -97,23 +105,49 @@ class BudgetAndAnalyticsIntegrationTest {
         assertThat(dash.envelopes().getFirst().status()).isEqualTo("EXCEEDED");
         assertThat(dash.envelopes().getFirst().spentCents()).isEqualTo(15_490L);
 
+        // Settled balance R2484.00 minus R69.90 pending KFC hold = R2414.10 available immediately!
+        assertThat(dash.settledBalanceCents()).isEqualTo(248_400L);
+        assertThat(dash.currentBalanceCents()).isEqualTo(241_410L);
+        assertThat(dash.excludedDepositsCents()).isEqualTo(12_000L); // R120 refund excluded from income
+        assertThat(dash.cycleDeposits()).hasSize(2);
+
         // Switching to STRICT (75%) increases autoSaveTargetCents without any manual slider
         budgetService.updateSettings(new UpdateBudgetSettingsRequest(22, true, SavingsIntensity.STRICT, true));
         SafeToSpendResponse strictDash = budgetService.computeSafeToSpend("2026-11", today);
         assertThat(strictDash.autoSaveTargetCents()).isGreaterThan(dash.autoSaveTargetCents());
+
+        // Excluding a deposit as Reimbursements & Lending drops cycleIncomeCents cleanly
+        Category reimbursements = categoryRepository.findBySlug("reimbursements").orElseThrow();
+        var allowanceDeposit = dash.cycleDeposits().stream()
+                .filter(SafeToSpendResponse.DepositItem::countedAsIncome)
+                .findFirst()
+                .orElseThrow();
+        transactionService.recategorise(
+                allowanceDeposit.id(), new RecategoriseRequest(reimbursements.getId(), false, null));
+        SafeToSpendResponse afterExclude = budgetService.computeSafeToSpend("2026-11", today);
+        assertThat(afterExclude.cycleIncomeCents()).isEqualTo(0L);
+        assertThat(afterExclude.excludedDepositsCents()).isEqualTo(262_000L);
     }
 
     @Test
-    void buildsMoneyLeaksStingReportAndCachesFallbackCoachWithNoPii() {
+    void buildsMoneyLeaksCategoryAveragesStingReportAndAiOrganiseFallback() {
         LocalDate today = LocalDate.of(2026, 11, 29);
 
         AnalyticsSummaryResponse analytics = analyticsService.buildSummary("2026-11", 6, today);
         assertThat(analytics.categoryBreakdown()).isNotEmpty();
+        assertThat(analytics.categoryAverages()).isNotEmpty();
+        assertThat(analytics.avgMonthlyEssentialCents()).isEqualTo(24_450L);
+        assertThat(analytics.avgMonthlyDiscretionaryCents()).isEqualTo(15_690L);
         assertThat(analytics.moneyLeaks().wantsTotalCents()).isEqualTo(15_490L);
         assertThat(analytics.moneyLeaks().bankFeesTotalCents()).isEqualTo(200L);
         assertThat(analytics.moneyLeaks().recurringMonthlyCents()).isEqualTo(9_900L);
         assertThat(analytics.moneyLeaks().recurringAnnualizedCents()).isEqualTo(9_900L * 12L);
         assertThat(analytics.stingReport().missedSavingsCents()).isGreaterThan(0L);
+
+        // AI organiser runs cleanly in local heuristic mode when no Gemini key is configured
+        AiOrganiseResponse org = aiCategorisationService.organiseUncategorised();
+        assertThat(org.provider()).isEqualTo("LOCAL_HEURISTIC");
+        assertThat(org.merchantsAnalysed()).isGreaterThan(0);
 
         // Verify anonymised coach payload has zero account numbers or raw descriptions
         SafeToSpendResponse dash = budgetService.computeSafeToSpend("2026-11", today);

@@ -2,7 +2,9 @@ package com.randsafe.web.dto;
 
 import com.randsafe.domain.SavingsIntensity;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 public record SafeToSpendResponse(
         String cycleKey,
@@ -12,8 +14,10 @@ public record SafeToSpendResponse(
         long totalDays,
         long daysElapsed,
         long daysRemaining,
+        long settledBalanceCents,
         long currentBalanceCents,
         long cycleIncomeCents,
+        long excludedDepositsCents,
         long rollingEssentialBaselineCents,
         long saveableSurplusCents,
         SavingsIntensity savingsIntensity,
@@ -27,8 +31,11 @@ public record SafeToSpendResponse(
         long pendingSpentCents,
         long remainingBudgetCents,
         long safeToSpendPerDayCents,
+        long remainingSubscriptionsDueCents,
         PaydayActionPlan paydayPlan,
-        List<EnvelopeProgress> envelopes) {
+        List<EnvelopeProgress> envelopes,
+        List<DepositItem> cycleDeposits,
+        List<SubscriptionScheduleItem> upcomingSubscriptions) {
 
     public record PaydayActionPlan(
             long lockInSavingsCents,
@@ -47,4 +54,22 @@ public record SafeToSpendResponse(
             int percentUsed,
             int alertThresholdPct,
             String status) {}
+
+    public record DepositItem(
+            UUID id,
+            LocalDateTime transactionAt,
+            String description,
+            String originalDescription,
+            long amountCents,
+            boolean countedAsIncome,
+            CategoryDto category) {}
+
+    public record SubscriptionScheduleItem(
+            String merchant,
+            long expectedAmountCents,
+            int typicalDayOfMonth,
+            LocalDate dueDateInCycle,
+            long daysAfterPayday,
+            long daysUntilDue,
+            boolean paidThisCycle) {}
 }

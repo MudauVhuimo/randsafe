@@ -36,10 +36,12 @@ public class TransactionController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean pendingOnly,
             @RequestParam(required = false) Boolean recurringOnly,
+            @RequestParam(required = false) Long maxAbsAmountCents,
+            @RequestParam(defaultValue = "date_desc") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         return service.searchTransactions(
-                from, to, categoryId, entryType, search, pendingOnly, recurringOnly, page, size);
+                from, to, categoryId, entryType, search, pendingOnly, recurringOnly, maxAbsAmountCents, sort, page, size);
     }
 
     @PatchMapping("/{id}/category")

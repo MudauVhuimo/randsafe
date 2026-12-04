@@ -22,4 +22,8 @@ public interface BankTransactionRepository
             LocalDateTime startInclusive, LocalDateTime endExclusive);
 
     Optional<BankTransaction> findFirstByBalanceAfterCentsIsNotNullOrderByTransactionAtDesc();
+
+    List<BankTransaction> findTop10ByBalanceAfterCentsIsNotNullOrderByTransactionAtDesc();
+
+    List<BankTransaction> findByPendingTrue();
 }

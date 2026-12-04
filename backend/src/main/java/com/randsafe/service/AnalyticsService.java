@@ -3,10 +3,10 @@ package com.randsafe.service;
 import com.randsafe.domain.BankTransaction;
 import com.randsafe.domain.BudgetSettings;
 import com.randsafe.domain.Category;
-import com.randsafe.domain.EntryType;
 import com.randsafe.domain.SpendingGroup;
 import com.randsafe.service.PaydayCycleCalculator.PaydayCycle;
 import com.randsafe.web.dto.AnalyticsSummaryResponse;
+import com.randsafe.web.dto.AnalyticsSummaryResponse.CategoryAverage;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.CategorySpend;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.MerchantLeak;
 import com.randsafe.web.dto.AnalyticsSummaryResponse.MoneyLeaks;
@@ -17,8 +17,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +60,13 @@ public class AnalyticsService {
         int cyclesWithData = 0;
 
         Map<String, long[]> impulseMerchants = new HashMap<>(); // merchant -> [totalCents, count]
+        Map<Long, Category> periodCatById = new HashMap<>();
+        Map<Long, Long> periodTotalByCatId = new HashMap<>();
+        Map<Long, Integer> monthsPresentByCatId = new HashMap<>();
+        Map<Long, Long> currentCycleByCatId = new HashMap<>();
+        for (CategorySpend cs : categoryBreakdown) {
+            currentCycleByCatId.put(cs.category().id(), cs.spentCents());
+        }
 
         for (PaydayCycle c : window) {
             List<BankTransaction> txs = budgetService.fetchTransactionsForCycle(c);
@@ -71,6 +80,7 @@ public class AnalyticsService {
             long fees = 0L;
             long outSave = 0L;
             long inSave = 0L;
+            Set<Long> seenCatsThisCycle = new HashSet<>();
 
             for (BankTransaction tx : txs) {
                 SpendingGroup group = tx.getCategory().getSpendingGroup();
@@ -85,7 +95,11 @@ public class AnalyticsService {
                     continue;
                 }
 
-                if (tx.getEntryType() == EntryType.INCOME && amt > 0) {
+                if (group == SpendingGroup.PASS_THROUGH) {
+                    continue;
+                }
+
+                if (group == SpendingGroup.INCOME && amt > 0) {
                     income += amt;
                     continue;
                 }
@@ -95,6 +109,11 @@ public class AnalyticsService {
                         continue;
                     }
                     long absAmt = Math.abs(amt);
+                    Long catId = tx.getCategory().getId();
+                    periodCatById.putIfAbsent(catId, tx.getCategory());
+                    periodTotalByCatId.merge(catId, absAmt, Long::sum);
+                    seenCatsThisCycle.add(catId);
+
                     if (tx.isRecurring()) {
                         recurringTotalWindow += absAmt;
                     }
@@ -116,6 +135,10 @@ public class AnalyticsService {
                 }
             }
 
+            for (Long catId : seenCatsThisCycle) {
+                monthsPresentByCatId.merge(catId, 1, Integer::sum);
+            }
+
             long netSaved = Math.max(0L, outSave - inSave);
             long totalSpend = essential + wants + fees;
             long net = income - totalSpend;
@@ -128,6 +151,32 @@ public class AnalyticsService {
             totalFeesPeriod += fees;
             totalActualSavedPeriod += netSaved;
         }
+
+        int activeDivisor = Math.max(1, cyclesWithData);
+        long avgMonthlyEssential = totalEssentialPeriod / activeDivisor;
+        long avgMonthlyDiscretionary = (totalWantsPeriod + totalFeesPeriod) / activeDivisor;
+        long totalAvgSpend = avgMonthlyEssential + avgMonthlyDiscretionary;
+
+        List<CategoryAverage> categoryAverages = periodTotalByCatId.entrySet().stream()
+                .map(e -> {
+                    Long catId = e.getKey();
+                    Category cat = periodCatById.get(catId);
+                    long periodTotal = e.getValue();
+                    long monthlyAvg = periodTotal / activeDivisor;
+                    double pct = totalAvgSpend > 0
+                            ? Math.round((monthlyAvg * 1000.0) / totalAvgSpend) / 10.0
+                            : 0.0;
+                    return new CategoryAverage(
+                            CategoryDto.from(cat),
+                            monthlyAvg,
+                            periodTotal,
+                            currentCycleByCatId.getOrDefault(catId, 0L),
+                            monthsPresentByCatId.getOrDefault(catId, 0),
+                            pct,
+                            cat.getSpendingGroup() == SpendingGroup.ESSENTIAL);
+                })
+                .sorted(Comparator.comparingLong(CategoryAverage::monthlyAverageCents).reversed())
+                .toList();
 
         long recurringMonthlyCents = cyclesWithData > 0 ? recurringTotalWindow / cyclesWithData : 0L;
         long recurringAnnualizedCents = recurringMonthlyCents * 12L;
@@ -155,13 +204,13 @@ public class AnalyticsService {
         String headline = missedSavings > 0
                 ? String.format(
                         "Over %d cycle(s), you spent R%.0f on Wants and R%.0f on bank fees — leaving R%.0f in missed savings.",
-                        Math.max(1, cyclesWithData),
+                        activeDivisor,
                         totalWantsPeriod / 100.0,
                         totalFeesPeriod / 100.0,
                         missedSavings / 100.0)
                 : String.format(
                         "You hit your %s savings target over %d cycle(s) — keep the discipline locked in.",
-                        settings.getSavingsIntensity().name(), Math.max(1, cyclesWithData));
+                        settings.getSavingsIntensity().name(), activeDivisor);
 
         StingReport stingReport = new StingReport(
                 totalIncomePeriod,
@@ -175,7 +224,11 @@ public class AnalyticsService {
         return new AnalyticsSummaryResponse(
                 targetCycle.cycleKey(),
                 clampedMonths,
+                cyclesWithData,
+                avgMonthlyEssential,
+                avgMonthlyDiscretionary,
                 categoryBreakdown,
+                categoryAverages,
                 trends,
                 moneyLeaks,
                 stingReport);

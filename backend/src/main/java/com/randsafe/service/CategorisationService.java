@@ -5,9 +5,11 @@ import com.randsafe.domain.Category;
 import com.randsafe.domain.CategoryRule;
 import com.randsafe.domain.EntryType;
 import com.randsafe.domain.RuleMatchType;
+import com.randsafe.domain.SpendingGroup;
 import com.randsafe.repository.BankTransactionRepository;
 import com.randsafe.repository.CategoryRepository;
 import com.randsafe.repository.CategoryRuleRepository;
+import com.randsafe.repository.CoachInsightCacheRepository;
 import com.randsafe.web.dto.CategoryDto;
 import com.randsafe.web.dto.CategoryRuleDto;
 import com.randsafe.web.dto.ReapplyRulesResponse;
@@ -29,6 +31,7 @@ public class CategorisationService {
     private final CategoryRepository categories;
     private final CategoryRuleRepository rules;
     private final BankTransactionRepository transactions;
+    private final CoachInsightCacheRepository coachCache;
     private final RuleMatcher matcher;
     private final BankCategoryMapper fallbackMapper;
 
@@ -36,11 +39,13 @@ public class CategorisationService {
             CategoryRepository categories,
             CategoryRuleRepository rules,
             BankTransactionRepository transactions,
+            CoachInsightCacheRepository coachCache,
             RuleMatcher matcher,
             BankCategoryMapper fallbackMapper) {
         this.categories = categories;
         this.rules = rules;
         this.transactions = transactions;
+        this.coachCache = coachCache;
         this.matcher = matcher;
         this.fallbackMapper = fallbackMapper;
     }
@@ -115,6 +120,9 @@ public class CategorisationService {
                 changed++;
             }
         }
+        if (changed > 0) {
+            coachCache.deleteAll();
+        }
         return new ReapplyRulesResponse(unlocked.size(), changed);
     }
 
@@ -126,6 +134,19 @@ public class CategorisationService {
             String bankParentCat,
             List<CategoryRule> activeRules,
             Map<String, Category> bySlug) {
+        if (type == EntryType.INCOME) {
+            for (CategoryRule rule : activeRules) {
+                SpendingGroup targetGroup = rule.getCategory().getSpendingGroup();
+                boolean allowedForIncome = targetGroup == SpendingGroup.INCOME
+                        || targetGroup == SpendingGroup.PASS_THROUGH
+                        || targetGroup == SpendingGroup.SAVINGS_TRANSFER;
+                if (allowedForIncome && matcher.matches(rule, desc, origDesc)) {
+                    return rule.getCategory();
+                }
+            }
+            String slug = fallbackMapper.resolveFallbackSlug(type, bankCat, bankParentCat);
+            return bySlug.getOrDefault(slug, bySlug.get("income-allowance"));
+        }
         if (type != EntryType.EXPENSE) {
             String slug = fallbackMapper.resolveFallbackSlug(type, bankCat, bankParentCat);
             return bySlug.getOrDefault(slug, bySlug.get("other"));

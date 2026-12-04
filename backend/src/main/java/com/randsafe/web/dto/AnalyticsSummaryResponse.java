@@ -5,7 +5,11 @@ import java.util.List;
 public record AnalyticsSummaryResponse(
         String cycleKey,
         int monthsAnalyzed,
+        int cyclesWithData,
+        long avgMonthlyEssentialCents,
+        long avgMonthlyDiscretionaryCents,
         List<CategorySpend> categoryBreakdown,
+        List<CategoryAverage> categoryAverages,
         List<MonthlyTrend> monthlyTrends,
         MoneyLeaks moneyLeaks,
         StingReport stingReport) {
@@ -15,6 +19,15 @@ public record AnalyticsSummaryResponse(
             long spentCents,
             int transactionCount,
             double percentOfTotal) {}
+
+    public record CategoryAverage(
+            CategoryDto category,
+            long monthlyAverageCents,
+            long periodTotalCents,
+            long currentCycleCents,
+            int monthsPresent,
+            double percentOfAvgSpend,
+            boolean fixedEssential) {}
 
     public record MonthlyTrend(
             String cycleKey,
